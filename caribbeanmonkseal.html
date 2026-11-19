@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Caribbean Monk Seal | Extinct</title>
+<script src="overlay.js"></script>
+<script src="found.js"></script>
+<script src="questions.js"></script>
 <style>
   :root {
     --paper: #f3ede1;
@@ -70,13 +73,9 @@
   <article>
     <h1>Caribbean Monk Seal</h1>
     <p class="species">Neomonachus tropicalis</p>
-    <dl>
-      <dt>Extinct</dt><dd>2008 (declared)</dd>
-      <dt>Last seen</dt><dd>1952</dd>
-      <dt>Cause</dt><dd>Hunting for oil</dd>
-    </dl>
-    <p class="fact">The only seal native to the Caribbean.</p>
+    <div id="questions"></div>
   </article>
 </main>
+<script>QA.mount('caribbeanmonkseal', document.getElementById('questions'));</script>
 </body>
 </html>

@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Xerces Blue Butterfly | Extinct</title>
+<script src="overlay.js"></script>
+<script src="found.js"></script>
+<script src="questions.js"></script>
 <style>
   :root {
     --paper: #f3ede1;
@@ -57,7 +60,7 @@
 <nav>
   <a href="index.html">← All animals</a>
   <span>
-    <a href="woollymammoth.html" title="Woolly Mammoth">‹ Prev</a>
+    <a href="westernblackrhino.html" title="Western Black Rhino">‹ Prev</a>
     <a href="goldentoad.html" title="Golden Toad">Next ›</a>
   </span>
 </nav>
@@ -65,18 +68,14 @@
   <div class="stage" style="--s: min(48vw, 270px)">
     <div class="shadow"></div>
     <div class="cube"><div class="f1"></div><div class="f2"></div><div class="f3"></div><div class="f4"></div><div class="f5"></div><div class="f6"></div></div>
-    <div class="art"><span role="img" aria-label="Xerces Blue Butterfly">🦋</span></div>
+    <div class="art"><img src="xercesbluebutterfly.png" alt="Xerces Blue Butterfly"></div>
   </div>
   <article>
     <h1>Xerces Blue Butterfly</h1>
     <p class="species">Glaucopsyche xerces</p>
-    <dl>
-      <dt>Extinct</dt><dd>~1943</dd>
-      <dt>Last seen</dt><dd>1941–1943</dd>
-      <dt>Cause</dt><dd>Habitat loss as San Francisco grew</dd>
-    </dl>
-    <p class="fact">Lived only in the sand dunes of San Francisco. It vanished as the city built over its habitat.</p>
+    <div id="questions"></div>
   </article>
 </main>
+<script>QA.mount('xercesbluebutterfly', document.getElementById('questions'));</script>
 </body>
 </html>

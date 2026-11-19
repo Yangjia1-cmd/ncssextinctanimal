@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Golden Toad | Extinct</title>
+<script src="overlay.js"></script>
+<script src="found.js"></script>
+<script src="questions.js"></script>
 <style>
   :root {
     --paper: #f3ede1;
@@ -70,13 +73,9 @@
   <article>
     <h1>Golden Toad</h1>
     <p class="species">Incilius periglenes</p>
-    <dl>
-      <dt>Extinct</dt><dd>2004 (declared)</dd>
-      <dt>Last seen</dt><dd>15 May 1989</dd>
-      <dt>Cause</dt><dd>Chytrid fungus, climate change</dd>
-    </dl>
-    <p class="fact">Bright orange toads from a single cloud forest in Costa Rica.</p>
+    <div id="questions"></div>
   </article>
 </main>
+<script>QA.mount('goldentoad', document.getElementById('questions'));</script>
 </body>
 </html>

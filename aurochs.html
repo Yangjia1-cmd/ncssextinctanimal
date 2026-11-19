@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aurochs | Extinct</title>
+<script src="overlay.js"></script>
+<script src="found.js"></script>
+<script src="questions.js"></script>
 <style>
   :root {
     --paper: #f3ede1;
@@ -70,13 +73,9 @@
   <article>
     <h1>Aurochs</h1>
     <p class="species">Bos primigenius</p>
-    <dl>
-      <dt>Extinct</dt><dd>1627</dd>
-      <dt>Last seen</dt><dd>1627</dd>
-      <dt>Cause</dt><dd>Hunting, habitat loss</dd>
-    </dl>
-    <p class="fact">The wild ancestor of modern cattle. The last one died in a Polish forest.</p>
+    <div id="questions"></div>
   </article>
 </main>
+<script>QA.mount('aurochs', document.getElementById('questions'));</script>
 </body>
 </html>

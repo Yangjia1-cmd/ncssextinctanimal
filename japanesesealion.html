@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Japanese Sea Lion | Extinct</title>
+<script src="overlay.js"></script>
+<script src="found.js"></script>
+<script src="questions.js"></script>
 <style>
   :root {
     --paper: #f3ede1;
@@ -70,13 +73,9 @@
   <article>
     <h1>Japanese Sea Lion</h1>
     <p class="species">Zalophus japonicus</p>
-    <dl>
-      <dt>Extinct</dt><dd>Late 1970s</dd>
-      <dt>Last seen</dt><dd>1974</dd>
-      <dt>Cause</dt><dd>Hunting for oil and skins</dd>
-    </dl>
-    <p class="fact">Lived around the Sea of Japan. Hunted for oil and skins and captured for circuses until it disappeared.</p>
+    <div id="questions"></div>
   </article>
 </main>
+<script>QA.mount('japanesesealion', document.getElementById('questions'));</script>
 </body>
 </html>

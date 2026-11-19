@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Steller's Sea Cow | Extinct</title>
+<script src="overlay.js"></script>
+<script src="found.js"></script>
+<script src="questions.js"></script>
 <style>
   :root {
     --paper: #f3ede1;
@@ -70,13 +73,9 @@
   <article>
     <h1>Steller's Sea Cow</h1>
     <p class="species">Hydrodamalis gigas</p>
-    <dl>
-      <dt>Extinct</dt><dd>1768</dd>
-      <dt>Last seen</dt><dd>1768</dd>
-      <dt>Cause</dt><dd>Hunting for meat</dd>
-    </dl>
-    <p class="fact">A giant relative of the manatee, up to 9 m long. Hunted out within 27 years of being discovered.</p>
+    <div id="questions"></div>
   </article>
 </main>
+<script>QA.mount('stellersseacow', document.getElementById('questions'));</script>
 </body>
 </html>

@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grass Field</title>
+<style>
+  :root {
+    --ink: #1d1a16;
+    --muted: #6b6257;
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #5b4129; color: var(--ink); font-family: Georgia, serif; }
+  canvas { display: block; touch-action: none; }
+
+  #hud { position: fixed; top: 16px; left: 16px; width: min(290px, calc(100vw - 32px)); box-sizing: border-box; padding: 12px 14px;
+    background: rgba(255, 250, 240, 0.86); border: 1.5px solid var(--ink); border-radius: 8px; }
+  #hud h1 { margin: 0 0 4px; font-size: 20px; }
+  #hud p { margin: 0; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+  button { margin-top: 10px; font: 600 12px ui-monospace, Menlo, Consolas, monospace; padding: 6px 10px; border: 1.5px solid var(--ink);
+    background: #fffaf0; color: var(--ink); border-radius: 6px; cursor: pointer; }
+  button:hover { background: var(--ink); color: #fffaf0; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+} }
+</script>
+</head>
+<body>
+<div id="hud">
+  <h1>Grass</h1>
+  <p>Wherever the cursor touches, the grass dies and turns gray. It grows back 3 seconds later. Click to drop a ball.</p>
+  <button id="clear">Clear balls</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// grass covers a rectangle big enough to fill the screen from the fixed camera
+const FIELD_W = 48;      // meters, left to right
+const FIELD_D = 26;      // meters, far to near
+const FIELD_CZ = -2;     // center of the field (the camera sees more ground beyond the origin than in front of it)
+const SIM_NX = 208;      // resolution of the grass spring simulation (~23 cm cells)
+const SIM_NZ = 112;
+const lowPower = matchMedia('(pointer: coarse)').matches || innerWidth < 800;
+const BLADE_COUNT = lowPower ? 160000 : 500000;
+const GRAVITY = new THREE.Vector3(0, -9.81, 0);
+const STEP = 1 / 120;    // fixed physics time step
+
+// grass springs: a = F - K*bend - C*velocity (underdamped, so it wobbles back into place)
+const SPRING_K = 70;
+const SPRING_C = 5;
+const MAX_BEND = 1.45;   // radians, about flat
+
+const BALL_R = 0.3;
+const RESTITUTION = 0.45;
+const GRASS_DRAG = 1.1;  // how quickly grass slows a rolling ball
+const MAX_BALLS = 12;
+
+// ---------- terrain ----------
+function hash2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
+function noise2(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+// gentle rolling ground, so balls have slopes to roll down
+function terrainHeight(x, z) {
+  return 0.45 * Math.sin(x * 0.11 + 0.6) * Math.cos(z * 0.09)
+    + 0.18 * Math.sin(x * 0.31 + z * 0.17)
+    + 0.12 * Math.cos(z * 0.37 - x * 0.12 + 1.7);
+}
+
+function terrainNormal(x, z, out) {
+  const e = 0.02;
+  return out.set(
+    terrainHeight(x - e, z) - terrainHeight(x + e, z),
+    2 * e,
+    terrainHeight(x, z - e) - terrainHeight(x, z + e),
+  ).normalize();
+}
+
+// ---------- scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#5b4129');
+
+// same fixed, angled view as the rolling cubes on index.html
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(0, 15, 10);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a5a20, 1.0));
+const sun = new THREE.DirectionalLight(0xfff3e0, 2.4);
+sun.position.set(8, 14, 3);
+sun.target.position.set(0, 0, FIELD_CZ);
+sun.castShadow = true;
+sun.shadow.mapSize.set(lowPower ? 2048 : 4096, lowPower ? 2048 : 4096);
+Object.assign(sun.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 50 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+
+const groundGeo = new THREE.PlaneGeometry(160, 160, 320, 320);
+groundGeo.rotateX(-Math.PI / 2);
+const gp = groundGeo.attributes.position;
+for (let i = 0; i < gp.count; i++) gp.setY(i, terrainHeight(gp.getX(i), gp.getZ(i)));
+groundGeo.computeVertexNormals();
+const ground = new THREE.Mesh(groundGeo, new THREE.MeshStandardMaterial({ color: '#5b4129', roughness: 1 }));
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ---------- grass spring simulation ----------
+// Each cell holds a bend vector (x, z) in radians and its velocity. Things touching the grass push on it,
+// a spring pulls it back upright, and damping bleeds off energy. Uploaded to the GPU every frame.
+const cells = SIM_NX * SIM_NZ;
+const cellW = FIELD_W / SIM_NX, cellD = FIELD_D / SIM_NZ;
+const minX = -FIELD_W / 2, minZ = FIELD_CZ - FIELD_D / 2;
+const bendX = new Float32Array(cells), bendZ = new Float32Array(cells);
+const velX = new Float32Array(cells), velZ = new Float32Array(cells);
+const forceX = new Float32Array(cells), forceZ = new Float32Array(cells);
+const simData = new Uint16Array(cells * 4);
+const simTex = new THREE.DataTexture(simData, SIM_NX, SIM_NZ, THREE.RGBAFormat, THREE.HalfFloatType);
+simTex.magFilter = simTex.minFilter = THREE.LinearFilter;
+simTex.needsUpdate = true;
+
+function stepGrass(dt, pushers) {
+  forceX.fill(0);
+  forceZ.fill(0);
+  for (const p of pushers) {
+    const reach = p.r * 1.8;
+    const i0 = Math.max(0, Math.floor((p.x - reach - minX) / cellW));
+    const i1 = Math.min(SIM_NX - 1, Math.floor((p.x + reach - minX) / cellW));
+    const j0 = Math.max(0, Math.floor((p.z - reach - minZ) / cellD));
+    const j1 = Math.min(SIM_NZ - 1, Math.floor((p.z + reach - minZ) / cellD));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = minX + (i + 0.5) * cellW - p.x;
+        const dz = minZ + (j + 0.5) * cellD - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d > reach) continue;
+        const f = 1 - d / reach;
+        const w = f * f * (3 - 2 * f);
+        const inv = d > 1e-4 ? 1 / d : 0;
+        const k = j * SIM_NX + i;
+        // pushed outward from the object, and dragged along the way it is moving
+        forceX[k] += p.strength * w * dx * inv + p.vx * w * p.drag;
+        forceZ[k] += p.strength * w * dz * inv + p.vz * w * p.drag;
+      }
+    }
+  }
+  for (let k = 0; k < cells; k++) {
+    velX[k] += (forceX[k] - SPRING_K * bendX[k] - SPRING_C * velX[k]) * dt;
+    velZ[k] += (forceZ[k] - SPRING_K * bendZ[k] - SPRING_C * velZ[k]) * dt;
+    bendX[k] += velX[k] * dt;
+    bendZ[k] += velZ[k] * dt;
+    const b = Math.hypot(bendX[k], bendZ[k]);
+    if (b > MAX_BEND) { // can't bend past the ground
+      const s = MAX_BEND / b;
+      bendX[k] *= s; bendZ[k] *= s;
+      velX[k] *= 0.5; velZ[k] *= 0.5;
+    }
+  }
+}
+
+// ---------- dying grass ----------
+// Wherever the cursor touches, the grass (and the soil under it) dies: it drains to grayscale and wilts.
+// Each spot remembers when it was last touched; 3 seconds later it starts growing back.
+const DIE_RADIUS = 0.9;   // meters around the cursor
+const DIE_SPEED = 3.5;    // how fast it dies under the cursor (fully dead in under half a second)
+const REGROW_DELAY = 3;   // seconds after the last touch before it grows back
+const REGROW_TIME = 1.5;  // seconds to fully recover
+const death = new Float32Array(cells);       // 0 = alive, 1 = dead
+const regrowTimer = new Float32Array(cells);
+
+function updateDeath(dt) {
+  if (cursor.on) {
+    const p = cursor.pos;
+    const i0 = Math.max(0, Math.floor((p.x - DIE_RADIUS - minX) / cellW));
+    const i1 = Math.min(SIM_NX - 1, Math.floor((p.x + DIE_RADIUS - minX) / cellW));
+    const j0 = Math.max(0, Math.floor((p.z - DIE_RADIUS - minZ) / cellD));
+    const j1 = Math.min(SIM_NZ - 1, Math.floor((p.z + DIE_RADIUS - minZ) / cellD));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const d = Math.hypot(minX + (i + 0.5) * cellW - p.x, minZ + (j + 0.5) * cellD - p.z);
+        if (d > DIE_RADIUS) continue;
+        const f = 1 - d / DIE_RADIUS;
+        const k = j * SIM_NX + i;
+        death[k] = Math.min(1, death[k] + DIE_SPEED * f * f * (3 - 2 * f) * dt);
+        regrowTimer[k] = REGROW_DELAY;
+      }
+    }
+  }
+  for (let k = 0; k < cells; k++) {
+    if (regrowTimer[k] > 0) regrowTimer[k] -= dt;
+    else if (death[k] > 0) death[k] = Math.max(0, death[k] - dt / REGROW_TIME);
+  }
+}
+
+function uploadGrass() {
+  const toHalf = THREE.DataUtils.toHalfFloat;
+  for (let k = 0; k < cells; k++) {
+    simData[k * 4] = toHalf(bendX[k]);
+    simData[k * 4 + 1] = toHalf(bendZ[k]);
+    simData[k * 4 + 2] = toHalf(death[k]);
+  }
+  simTex.needsUpdate = true;
+}
+
+// ---------- grass + flower materials ----------
+const grassUniforms = {
+  uSim: { value: simTex },
+  uFieldMin: { value: new THREE.Vector2(minX, minZ) },
+  uFieldSize: { value: new THREE.Vector2(FIELD_W, FIELD_D) },
+};
+
+// the soil turns gray where the grass has died
+ground.material.onBeforeCompile = shader => {
+  Object.assign(shader.uniforms, grassUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vGroundXZ;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundXZ = (modelMatrix * vec4(position, 1.0)).xz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform sampler2D uSim;\nuniform vec2 uFieldMin;\nuniform vec2 uFieldSize;\nvarying vec2 vGroundXZ;')
+    .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+      vec2 guv = (vGroundXZ - uFieldMin) / uFieldSize;
+      float dead = all(greaterThan(guv, vec2(0.0))) && all(lessThan(guv, vec2(1.0))) ? texture2D(uSim, guv).z : 0.0;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), dead);`);
+};
+
+const BEND_DECLS = /* glsl */`
+  uniform sampler2D uSim;
+  uniform vec2 uFieldMin;
+  uniform vec2 uFieldSize;
+  attribute vec3 aOffset;   // root of the blade on the ground
+  attribute float aYaw;     // which way the flat side faces
+  attribute float aHeight;
+  attribute float aWidth;
+  attribute vec2 aLean;     // natural resting lean
+  attribute float aTint;
+  varying vec3 vGrass;
+`;
+
+// Bends each blade along a circular arc so it keeps its length. Total bend = resting lean + spring sim.
+const BEND_BODY = flower => /* glsl */`
+  vec4 sim = texture2D(uSim, (aOffset.xz - uFieldMin) / uFieldSize);
+  vec2 push = sim.xy;
+  float dead = clamp(sim.z, 0.0, 1.0);
+  vec2 B = aLean * (1.0 + 2.0 * dead) + push;  // dying blades wilt over
+  float H = aHeight * (1.0 - 0.25 * dead);       // and shrivel a little
+  float bl = length(B);
+  vec3 bendDir = bl > 1e-4 ? vec3(B.x, 0.0, B.y) / bl : vec3(1.0, 0.0, 0.0);
+  float b = clamp(bl, 1e-3, 1.5);
+  float s = position.y;
+  float bs = b * s;
+  vec3 side = vec3(cos(aYaw), 0.0, -sin(aYaw));
+  vec3 gPos = aOffset + side * position.x * aWidth
+    + bendDir * (H / b * (1.0 - cos(bs)))
+    + vec3(0.0, H / b * sin(bs), 0.0);
+  vec3 tangentDir = bendDir * sin(bs) + vec3(0.0, cos(bs), 0.0);
+  vec3 faceN = normalize(cross(side, tangentDir));
+  if (faceN.y < 0.0) faceN = -faceN;
+  vec3 objectNormal = normalize(mix(faceN, vec3(0.0, 1.0, 0.0), 0.45));
+  ${flower ? /* glsl */`
+  if (dot(aHead, aHead) > 0.0) { // petals sit on top of the stem
+    gPos += vec3(aHead.x * cos(aYaw) + aHead.z * sin(aYaw), aHead.y, -aHead.x * sin(aYaw) + aHead.z * cos(aYaw));
+    objectNormal = vec3(0.0, 1.0, 0.0);
+  }
+  vGrass = aColor;
+  ` : /* glsl */`
+  vec3 rootCol = vec3(0.045, 0.11, 0.025);
+  vec3 tipCol = mix(vec3(0.20, 0.38, 0.07), vec3(0.42, 0.48, 0.12), aTint * aTint);
+  vGrass = mix(rootCol, tipCol, smoothstep(0.0, 1.0, s));
+  `}
+  vGrass = mix(vGrass, vec3(dot(vGrass, vec3(0.2126, 0.7152, 0.0722))), dead); // dead = grayscale
+`;
+
+function makeBendMaterial(flower) {
+  const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, metalness: 0 });
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, grassUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + BEND_DECLS + (flower ? 'attribute vec3 aHead;\nattribute vec3 aColor;\n' : ''))
+      .replace('#include <beginnormal_vertex>', BEND_BODY(flower))
+      .replace('#include <begin_vertex>', 'vec3 transformed = gPos;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vGrass;')
+      // both sides of a blade catch light the same way
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+  };
+  mat.customProgramCacheKey = () => (flower ? 'flower' : 'grass');
+  return mat;
+}
+
+// a blade: tapered strip, 1 unit tall, 1 unit wide at the root (scaled per instance in the shader)
+function bladeGeometry(segments) {
+  const pos = [], idx = [];
+  for (let i = 0; i < segments; i++) {
+    const s = i / segments;
+    const w = 0.5 * Math.pow(1 - s, 0.6);
+    pos.push(-w, s, 0, w, s, 0);
+  }
+  pos.push(0, 1, 0);
+  for (let i = 0; i < segments - 1; i++) {
+    const a = i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const last = (segments - 1) * 2;
+  idx.push(last, last + 1, last + 2);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0), 3));
+  g.setIndex(idx);
+  return g;
+}
+
+// a flower: thin stem plus a small white head of five petals around a yellow center
+function flowerGeometry() {
+  const pos = [], head = [], col = [], idx = [];
+  const stem = [0.13, 0.24, 0.05];
+  const white = [0.86, 0.86, 0.82];
+  const yellow = [0.85, 0.6, 0.06];
+  const vert = (x, y, h, c) => { pos.push(x, y, 0); head.push(...h); col.push(...c); return pos.length / 3 - 1; };
+  const segs = 3;
+  for (let i = 0; i <= segs; i++) {
+    const s = i / segs;
+    vert(-0.5, s, [0, 0, 0], stem);
+    vert(0.5, s, [0, 0, 0], stem);
+  }
+  for (let i = 0; i < segs; i++) {
+    const a = i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+    const inner = vert(0, 1, [dx * 0.008, 0.004, dz * 0.008], white);
+    const outer = vert(0, 1, [dx * 0.055, 0.01, dz * 0.055], white);
+    const left = vert(0, 1, [dx * 0.03 + px * 0.016, 0.008, dz * 0.03 + pz * 0.016], white);
+    const right = vert(0, 1, [dx * 0.03 - px * 0.016, 0.008, dz * 0.03 - pz * 0.016], white);
+    idx.push(inner, left, outer, inner, outer, right);
+  }
+  const c = vert(0, 1, [0, 0.013, 0], yellow);
+  const ring = [];
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2;
+    ring.push(vert(0, 1, [Math.cos(a) * 0.012, 0.011, Math.sin(a) * 0.012], yellow));
+  }
+  for (let k = 0; k < 6; k++) idx.push(c, ring[k], ring[(k + 1) % 6]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0), 3));
+  g.setAttribute('aHead', new THREE.Float32BufferAttribute(head, 3));
+  g.setAttribute('aColor', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+// copies a base shape once per plant; place(i) returns where and how that plant grows
+function plantField(base, count, place, material) {
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.index = base.index;
+  for (const name in base.attributes) geo.setAttribute(name, base.attributes[name]);
+  const offset = new Float32Array(count * 3), lean = new Float32Array(count * 2);
+  const yaw = new Float32Array(count), height = new Float32Array(count), width = new Float32Array(count);
+  const tint = new Float32Array(count);
+  let n = 0;
+  for (let i = 0; i < count; i++) {
+    const p = place(i);
+    if (!p) continue;
+    offset.set([p.x, terrainHeight(p.x, p.z) - 0.01, p.z], n * 3);
+    const la = Math.random() * Math.PI * 2;
+    lean.set([Math.cos(la) * p.lean, Math.sin(la) * p.lean], n * 2);
+    yaw[n] = Math.random() * Math.PI * 2;
+    height[n] = p.height;
+    width[n] = p.width;
+    tint[n] = p.tint ?? 0;
+    n++;
+  }
+  geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offset, 3));
+  geo.setAttribute('aLean', new THREE.InstancedBufferAttribute(lean, 2));
+  geo.setAttribute('aYaw', new THREE.InstancedBufferAttribute(yaw, 1));
+  geo.setAttribute('aHeight', new THREE.InstancedBufferAttribute(height, 1));
+  geo.setAttribute('aWidth', new THREE.InstancedBufferAttribute(width, 1));
+  geo.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 1));
+  geo.instanceCount = n;
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.frustumCulled = false; // the shader moves the blades, so the base bounds are meaningless
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
+const randomInField = () => [minX + Math.random() * FIELD_W, minZ + Math.random() * FIELD_D];
+const inField = (x, z) => x >= minX && x <= minX + FIELD_W && z >= minZ && z <= minZ + FIELD_D;
+
+plantField(bladeGeometry(4), BLADE_COUNT, () => {
+  const [x, z] = randomInField();
+  const clump = noise2(x * 0.35, z * 0.35);
+  return {
+    x, z,
+    height: (0.22 + 0.3 * clump) * (0.7 + 0.6 * Math.random()),
+    width: 0.04 + 0.035 * Math.random(),
+    lean: 0.08 + 0.4 * Math.random() ** 2,
+    tint: noise2(x * 0.15 + 10, z * 0.15) * 0.8 + Math.random() * 0.2,
+  };
+}, makeBendMaterial(false));
+
+// flowers grow in patches, like the reference
+const patches = Array.from({ length: 60 }, () => {
+  const [x, z] = randomInField();
+  return { x, z, r: 0.4 + Math.random() * 0.9 };
+});
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+plantField(flowerGeometry(), lowPower ? 1500 : 3200, i => {
+  const p = patches[i % patches.length];
+  const x = p.x + gauss() * p.r * 1.6, z = p.z + gauss() * p.r * 1.6;
+  if (!inField(x, z)) return null;
+  return { x, z, height: 0.32 + 0.22 * Math.random(), width: 0.008, lean: 0.05 + 0.15 * Math.random() };
+}, makeBendMaterial(true));
+
+// ---------- balls ----------
+function ballTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#efe6d2';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = '#b5452b';
+  ctx.fillRect(0, 104, 512, 48);
+  ctx.fillStyle = '#1d1a16';
+  ctx.fillRect(0, 0, 14, 256);
+  ctx.fillRect(256, 0, 14, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+const ballGeo = new THREE.SphereGeometry(BALL_R, 48, 32);
+const ballMat = new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: 0.55 });
+const balls = [];
+
+function dropBall(point) {
+  if (balls.length >= MAX_BALLS) removeBall(balls[0]);
+  const mesh = new THREE.Mesh(ballGeo, ballMat);
+  mesh.castShadow = true;
+  mesh.position.set(point.x, point.y + 3.5, point.z);
+  mesh.quaternion.setFromEuler(new THREE.Euler(Math.random() * 6, Math.random() * 6, 0));
+  scene.add(mesh);
+  balls.push({
+    mesh,
+    pos: mesh.position,
+    vel: new THREE.Vector3((Math.random() - 0.5) * 0.6, 0, (Math.random() - 0.5) * 0.6),
+    spin: new THREE.Vector3(),
+    contact: 0,
+  });
+}
+
+function removeBall(b) {
+  scene.remove(b.mesh);
+  balls.splice(balls.indexOf(b), 1);
+}
+
+const n = new THREE.Vector3(), vt = new THREE.Vector3(), tmp = new THREE.Vector3(), q = new THREE.Quaternion();
+
+function stepBalls(dt) {
+  for (const b of [...balls]) {
+    b.vel.addScaledVector(GRAVITY, dt);
+    b.pos.addScaledVector(b.vel, dt);
+
+    const gap = b.pos.y - BALL_R - terrainHeight(b.pos.x, b.pos.z);
+    b.contact = THREE.MathUtils.clamp(1 - gap / 0.45, 0, 1); // how far down into the grass it is
+    if (gap < 0) {
+      terrainNormal(b.pos.x, b.pos.z, n);
+      b.pos.y -= gap;
+      // bounce: reverse the velocity into the ground, losing some energy (none for tiny bounces so it can settle)
+      const vn = b.vel.dot(n);
+      if (vn < 0) b.vel.addScaledVector(n, -(1 + (vn < -0.8 ? RESTITUTION : 0)) * vn);
+      // the slope turns gravity into rolling; grass slows it down
+      vt.copy(b.vel).addScaledVector(n, -b.vel.dot(n));
+      b.vel.sub(vt);
+      vt.multiplyScalar(Math.exp(-GRASS_DRAG * dt));
+      b.vel.add(vt);
+      // rolling without slipping: spin = (n x v) / r
+      b.spin.crossVectors(n, vt).divideScalar(BALL_R);
+    } else if (b.contact > 0) {
+      b.vel.multiplyScalar(Math.exp(-0.6 * b.contact * dt)); // brushing through tall grass
+    }
+    const w = b.spin.length();
+    if (w > 1e-5) b.mesh.quaternion.premultiply(q.setFromAxisAngle(tmp.copy(b.spin).divideScalar(w), w * dt));
+
+    if (Math.hypot(b.pos.x, b.pos.z) > 70 || b.pos.y < -20) removeBall(b);
+  }
+
+  // ball-to-ball collisions: push apart, swap momentum along the line between them
+  for (let i = 0; i < balls.length; i++) {
+    for (let j = i + 1; j < balls.length; j++) {
+      const a = balls[i], c = balls[j];
+      tmp.subVectors(c.pos, a.pos);
+      const d = tmp.length();
+      if (d >= 2 * BALL_R || d < 1e-6) continue;
+      tmp.divideScalar(d);
+      const overlap = 2 * BALL_R - d;
+      a.pos.addScaledVector(tmp, -overlap / 2);
+      c.pos.addScaledVector(tmp, overlap / 2);
+      const rel = c.vel.dot(tmp) - a.vel.dot(tmp);
+      if (rel < 0) {
+        const impulse = (-(1 + 0.5) * rel) / 2;
+        a.vel.addScaledVector(tmp, -impulse);
+        c.vel.addScaledVector(tmp, impulse);
+      }
+    }
+  }
+}
+
+// ---------- cursor ----------
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+const cursor = { on: false, pos: new THREE.Vector3(), last: new THREE.Vector3(), vel: new THREE.Vector3(), seen: false };
+
+// march along the view ray until it dips below the terrain, then narrow it down
+function hitTerrain(x, y) {
+  raycaster.setFromCamera(ndc.set(x, y), camera);
+  const { origin, direction } = raycaster.ray;
+  const at = t => tmp.copy(direction).multiplyScalar(t).add(origin);
+  let prev = 0;
+  for (let t = 0.5; t < 90; t += 0.05 + t * 0.01) {
+    const p = at(t);
+    if (p.y < terrainHeight(p.x, p.z)) {
+      let lo = prev, hi = t;
+      for (let k = 0; k < 20; k++) {
+        const mid = (lo + hi) / 2;
+        const m = at(mid);
+        if (m.y < terrainHeight(m.x, m.z)) hi = mid; else lo = mid;
+      }
+      return at(hi).clone();
+    }
+    prev = t;
+  }
+  return null;
+}
+
+const toNdc = e => [(e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1];
+
+renderer.domElement.addEventListener('pointermove', e => {
+  const hit = hitTerrain(...toNdc(e));
+  cursor.on = !!hit;
+  if (hit) cursor.pos.copy(hit);
+});
+renderer.domElement.addEventListener('pointerleave', () => { cursor.on = false; cursor.seen = false; });
+renderer.domElement.addEventListener('click', e => {
+  const hit = hitTerrain(...toNdc(e));
+  if (hit) dropBall(hit);
+});
+
+document.getElementById('clear').addEventListener('click', () => { while (balls.length) removeBall(balls[0]); });
+
+// ---------- loop ----------
+function pushers() {
+  const list = balls.filter(b => b.contact > 0).map(b => ({
+    x: b.pos.x, z: b.pos.z, r: BALL_R * 1.2,
+    strength: 130 * b.contact, vx: b.vel.x, vz: b.vel.z, drag: 3,
+  }));
+  if (cursor.on) {
+    list.push({ x: cursor.pos.x, z: cursor.pos.z, r: 0.6, strength: 30, vx: cursor.vel.x, vz: cursor.vel.z, drag: 3 });
+  }
+  return list;
+}
+
+const clock = new THREE.Clock();
+let acc = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  if (cursor.on) {
+    if (cursor.seen) cursor.vel.subVectors(cursor.pos, cursor.last).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 8);
+    else cursor.vel.set(0, 0, 0);
+    cursor.last.copy(cursor.pos);
+    cursor.seen = true;
+  }
+
+  acc += dt;
+  while (acc >= STEP) {
+    stepBalls(STEP);
+    stepGrass(STEP, pushers());
+    acc -= STEP;
+  }
+  updateDeath(dt);
+  uploadGrass();
+
+  renderer.render(scene, camera);
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

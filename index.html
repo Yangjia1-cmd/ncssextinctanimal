@@ -9,16 +9,14 @@
     --paper: #f3ede1;
     --ink: #1d1a16;
     --muted: #6b6257;
-    --accent: #b5452b;
+    --accent: #9a9a9a;  /* everything is drained of color */
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--paper); color: var(--ink);
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #3a3a3a; color: var(--ink);
     font-family: "Georgia", serif; }
-  canvas { display: block; touch-action: none; }
+  canvas { display: block; touch-action: none; filter: grayscale(1) contrast(1.08); }
+  #tip, #card { filter: grayscale(1); }
 
-  #hud { position: fixed; top: 16px; left: 16px; max-width: 320px; pointer-events: none; }
-  #hud h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -0.5px; }
-  #hud p { margin: 0 0 12px; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
   button { font: 600 13px ui-monospace, Menlo, Consolas, monospace; padding: 8px 12px; border: 1.5px solid var(--ink);
     background: #fffaf0; color: var(--ink); border-radius: 6px; cursor: pointer; }
   button:hover { background: var(--ink); color: var(--paper); }
@@ -41,7 +39,99 @@
   #card .close { position: absolute; top: 10px; right: 10px; padding: 2px 8px; }
   #card .more { display: inline-block; margin-top: 14px; font: 600 13px ui-monospace, Menlo, Consolas, monospace; color: var(--accent); }
   [hidden] { display: none !important; }
+
+  /* ---------- story intro ---------- */
+  /* the words are carved into the field (see "carved text" in the script); this layer only catches clicks */
+  #intro { position: fixed; inset: 0; cursor: pointer; transition: opacity 1.6s ease; user-select: none; }
+  #intro.gone { opacity: 0; pointer-events: none; }
+  #intro-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #intro-start { position: absolute; left: 50%; transform: translateX(-50%); padding: 14px 28px;
+    font: 600 15px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.08em;
+    background: rgba(20, 20, 20, 0.55); color: #f2f2f2; border: 1.5px solid #f2f2f2; border-radius: 6px;
+    opacity: 0; transition: opacity 1s ease; }
+  #intro-start.show { opacity: 1; }
+  #intro-start:hover { background: #f2f2f2; color: #111; }
+  #intro-hint { position: fixed; left: 0; right: 0; bottom: 28px; text-align: center; color: #cfcfcf;
+    font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.2em; text-transform: uppercase;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9); animation: hint 2.4s ease-in-out infinite; }
+  @keyframes hint { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.8; } }
+  #intro-skip { position: fixed; right: 20px; bottom: 20px; padding: 8px 16px;
+    font: 600 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.15em; text-transform: uppercase;
+    background: rgba(20, 20, 20, 0.55); color: #f2f2f2; border: 1.5px solid #f2f2f2; border-radius: 6px; }
+  #intro-skip:hover { background: #f2f2f2; color: #111; }
+
+  /* ---------- animal detail (opened from "Read more") ---------- */
+  /* the grassland stays behind it, just darker and fainter */
+  #world { transition: filter 0.8s ease, opacity 0.8s ease; }
+  body { transition: background-color 0.8s ease; }
+  body.detail-open { background: #070707; }
+  body.detail-open #world { filter: grayscale(1) contrast(1.08) brightness(0.55); opacity: 0.4; }
+  #detail, #menu { filter: grayscale(1); }
+  #detail { position: fixed; inset: 0; overflow-y: auto; color: #f2efe8; animation: fadeIn 0.8s ease both; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  #detail .back { position: fixed; top: 16px; left: 16px; z-index: 1; background: rgba(20, 20, 20, 0.6); color: #f2efe8; border-color: #f2efe8; }
+  #detail .back:hover { background: #f2efe8; color: #111; }
+  .detail-inner { min-height: 100%; max-width: 1040px; margin: 0 auto; padding: 72px 24px 48px; display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 56px; align-items: center; }
+  @media (max-width: 760px) { .detail-inner { grid-template-columns: 1fr; gap: 16px; } }
+  .detail-box { position: relative; width: min(100%, 420px); justify-self: center; }
+  .detail-box canvas { width: 100%; height: auto; aspect-ratio: 1; position: relative; }
+  .detail-box::after { content: ""; position: absolute; left: 22%; right: 22%; bottom: 9%; height: 7%; border-radius: 50%;
+    background: rgba(0, 0, 0, 0.55); filter: blur(10px); }
+  #detail h1 { margin: 0; font-size: clamp(38px, 6vw, 60px); line-height: 1.05; letter-spacing: -1px; }
+  #detail .species { margin: 8px 0 26px; font-style: italic; font-size: 20px; color: #b8b2a8; }
+  #detail dl { margin: 0 0 24px; display: grid; grid-template-columns: auto 1fr; border-top: 1.5px solid #f2efe8; }
+  #detail dt, #detail dd { margin: 0; padding: 11px 0; border-bottom: 1px solid rgba(242, 239, 232, 0.2); }
+  #detail dt { padding-right: 24px; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase;
+    letter-spacing: 0.06em; color: #9a9a9a; }
+  #detail dd { font-size: 17px; }
+  #detail .quest { margin: 0 0 10px; font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace; color: #b8b2a8; }
+  #detail .bar { height: 8px; margin: 0 0 22px; border-radius: 4px; background: rgba(242, 239, 232, 0.15); overflow: hidden; }
+  #detail .bar span { display: block; height: 100%; width: 0; background: #f2efe8; transition: width 0.8s ease; }
+  #detail dt { align-self: center; }
+  #detail dd.locked { color: #9a9a9a; font-style: italic; font-size: 15px; }
+  #detail dd.locked::before { content: '🔒 '; font-style: normal; }
+  #detail dd .also { display: block; font-size: 14px; color: #b8b2a8; }
+  #detail .tick { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; vertical-align: 2px;
+    font: 11px ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid #f2efe8; }
+  #detail dd.just-found { animation: qa-glow 2.2s ease-out; }
+  @keyframes qa-glow { from { background: rgba(242, 239, 232, 0.25); } to { background: transparent; } }
+  #detail .alive-msg { margin: 0 0 20px; padding: 14px 16px; border-radius: 8px; font-size: 18px;
+    background: rgba(63, 122, 58, 0.35); border: 1.5px solid #8fd081; color: #e9f7e4; }
+  #detail.alive { filter: none; } /* the rest of the world stays drained of color; a revived animal doesn't */
+  #journey { margin-top: 14px; padding: 14px 26px; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+    background: #f2efe8; color: #111; border-color: #f2efe8; }
+  #journey:hover { background: transparent; color: #f2efe8; }
+
+  /* ---------- location menu ---------- */
+  #menu { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, 0.6);
+    animation: fadeIn 0.35s ease both; }
+  .menu-panel { width: min(640px, 100%); padding: 26px 28px 22px; background: #141414; color: #f2efe8;
+    border: 1.5px solid #f2efe8; border-radius: 10px; box-shadow: 6px 6px 0 #f2efe8; }
+  .menu-panel h2 { margin: 0; font-size: 26px; }
+  .menu-panel > p { margin: 6px 0 20px; color: #b8b2a8; font-size: 16px; }
+  .locations { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 520px) { .locations { grid-template-columns: 1fr; } }
+  .loc { display: grid; gap: 4px; padding: 0 0 14px; text-align: left; overflow: hidden; background: #1d1d1d; color: #f2efe8;
+    border-color: #6b6b6b; border-radius: 8px; font-weight: 400; }
+  .loc:hover, .loc:focus-visible { background: #1d1d1d; color: #f2efe8; border-color: #f2efe8; transform: translateY(-2px); }
+  .loc { transition: transform 0.15s ease, border-color 0.15s ease; }
+  .loc strong { padding: 0 14px; font: 600 18px Georgia, serif; }
+  .loc span:not(.loc-art) { padding: 0 14px; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #9a9a9a; }
+  .loc-art { display: block; height: 110px; margin-bottom: 8px; }
+  .loc-art.grass { background-size: cover !important; background-position: center 60% !important; }
+  .loc-art.grass:not([style]) { background:
+      repeating-linear-gradient(100deg, transparent 0 5px, rgba(0, 0, 0, 0.25) 5px 7px),
+      linear-gradient(#cfcfcf 0 30%, #6d6d6d 30% 100%); }
+  .loc-art.water { background:
+      radial-gradient(ellipse 60% 18% at 30% 40%, rgba(255, 255, 255, 0.35), transparent 70%),
+      radial-gradient(ellipse 50% 14% at 70% 72%, rgba(255, 255, 255, 0.25), transparent 70%),
+      repeating-linear-gradient(170deg, #3d3d3d 0 9px, #555 9px 13px); }
+  .menu-close { margin-top: 18px; background: transparent; color: #b8b2a8; border-color: #6b6b6b; }
+  .menu-close:hover { background: #f2efe8; color: #111; }
 </style>
+<script src="found.js"></script>
+<script src="questions.js"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
@@ -50,10 +140,6 @@
 </script>
 </head>
 <body>
-<div id="hud">
-  <h1>Extinct</h1>
-  <p>Chase a block with your cursor. Catch it to stop it, then click to read about the animal.</p>
-</div>
 <div id="tip" hidden>
   <div class="who">
     <strong id="tip-name"></strong>
@@ -61,16 +147,57 @@
   </div>
   <dl>
     <dt>Extinct</dt><dd id="tip-extinct"></dd>
-    <dt>Last seen</dt><dd id="tip-seen"></dd>
+    <dt>Last seen</dt><dd id="tip-lastSeen"></dd>
     <dt>Cause</dt><dd id="tip-cause"></dd>
+    <dt>Habitat</dt><dd id="tip-habitat"></dd>
   </dl>
+</div>
+<div id="intro" role="dialog" aria-live="polite">
+  <div id="intro-text"></div>
+  <button id="intro-start" hidden>Revive the First Species</button>
+  <div id="intro-hint">click to continue</div>
+  <button id="intro-skip">Skip ›</button>
 </div>
 <div id="card" hidden>
   <button class="close" aria-label="Close">×</button>
   <h2 id="card-name"></h2>
   <div class="year" id="card-year"></div>
   <p id="card-fact"></p>
-  <a class="more" id="card-link" href="#">Read more →</a>
+  <a class="more" id="card-link" href="#">See the questions →</a>
+</div>
+<div id="detail" hidden role="dialog" aria-modal="true" aria-labelledby="detail-name">
+  <button class="back" id="detail-back">← Back to the field</button>
+  <div class="detail-inner">
+    <div class="detail-box"><canvas id="detail-canvas" aria-hidden="true"></canvas></div>
+    <article>
+      <h1 id="detail-name"></h1>
+      <p class="species" id="detail-species"></p>
+      <p class="alive-msg" id="detail-alive" hidden></p>
+      <p class="quest" id="detail-quest"></p>
+      <div class="bar"><span id="detail-bar"></span></div>
+      <dl id="detail-qa"></dl>
+      <button id="journey">Start Your Revival Journey</button>
+    </article>
+  </div>
+  <div id="menu" hidden role="dialog" aria-modal="true" aria-labelledby="menu-title">
+    <div class="menu-panel">
+      <h2 id="menu-title">Choose a location</h2>
+      <p>Where will the <span id="menu-animal"></span> begin its revival?</p>
+      <div class="locations">
+        <button class="loc" data-loc="grassland">
+          <span class="loc-art grass"></span>
+          <strong>Grassland</strong>
+          <span>Open plains and meadows, in 3D</span>
+        </button>
+        <button class="loc" data-loc="water">
+          <span class="loc-art water"></span>
+          <strong>Water</strong>
+          <span>Open sea and gentle waves, in 3D</span>
+        </button>
+      </div>
+      <button class="menu-close">Cancel</button>
+    </div>
+  </div>
 </div>
 
 <script type="module">
@@ -81,27 +208,127 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 // e.g. img: 'illustrations/dodo.png'.
 // extinct = when the last one died (or when it was officially declared extinct)
 const ANIMALS = [
-  { name: 'Xerces Blue Butterfly', species: 'Glaucopsyche xerces', extinct: '~1943', lastSeen: '1941–1943', cause: 'Habitat loss as San Francisco grew', emoji: '🦋', fact: 'Lived only in the sand dunes of San Francisco. It vanished as the city built over its habitat.' },
-  { name: 'Golden Toad', species: 'Incilius periglenes', extinct: '2004 (declared)', lastSeen: '15 May 1989', cause: 'Chytrid fungus, climate change', emoji: '🐸', fact: 'Bright orange toads from a single cloud forest in Costa Rica.' },
-  { name: 'Bramble Cay Melomys', species: 'Melomys rubicola', extinct: '2016 (declared)', lastSeen: '2009', cause: 'Sea-level rise and storm surges', emoji: '🐭', fact: 'A small rodent from one tiny island. It is thought to be the first mammal wiped out by climate change.' },
-  { name: 'Carolina Parakeet', species: 'Conuropsis carolinensis', extinct: '21 Feb 1918', lastSeen: '1910 (in the wild)', cause: 'Habitat loss, hunting', emoji: '🦜', fact: 'The only parrot native to the eastern United States. The last one, Incas, died at the Cincinnati Zoo.' },
-  { name: 'Passenger Pigeon', species: 'Ectopistes migratorius', extinct: '1 Sep 1914', lastSeen: '1900 (in the wild)', cause: 'Mass hunting, deforestation', emoji: '🕊️', fact: 'Once the most common bird in North America, flying in flocks of billions. The last one, Martha, died in a zoo.' },
-  { name: 'Heath Hen', species: 'Tympanuchus cupido cupido', extinct: '1932', lastSeen: '11 Mar 1932', cause: 'Hunting, habitat loss, disease', emoji: '🐔', fact: 'A wild prairie chicken of the US East Coast. The last one, "Booming Ben", lived alone on Martha\'s Vineyard.' },
-  { name: 'Laughing Owl', species: 'Ninox albifacies', extinct: '1914', lastSeen: '1914 (found dead)', cause: 'Introduced stoats and cats', emoji: '🦉', fact: 'A New Zealand owl named for its shrieking, laughing call.' },
-  { name: 'Ivory-billed Woodpecker', species: 'Campephilus principalis', extinct: 'Not yet official', lastSeen: '1944', cause: 'Logging of old-growth forest', emoji: '🐦', fact: 'A huge woodpecker of old southern US swamp forests. People still search for it.' },
-  { name: 'Great Auk', species: 'Pinguinus impennis', extinct: '3 Jun 1844', lastSeen: '1852 (unconfirmed)', cause: 'Hunting for feathers, meat and oil', emoji: '🐧', fact: 'A flightless seabird of the North Atlantic. The last known pair was killed on Eldey Island, Iceland.' },
-  { name: 'Dodo', species: 'Raphus cucullatus', extinct: '~1681', lastSeen: '1662', cause: 'Hunting, invasive rats and pigs', emoji: '🦤', fact: 'A flightless bird from Mauritius. Gone less than a century after sailors arrived.' },
-  { name: 'Pinta Island Tortoise', species: 'Chelonoidis abingdonii', extinct: '24 Jun 2012', lastSeen: '24 Jun 2012', cause: 'Hunted by sailors, goats ate its food', emoji: '🐢', fact: 'A Galápagos giant tortoise. The last one, Lonesome George, died at about 100 years old.' },
-  { name: 'Baiji (Yangtze River Dolphin)', species: 'Lipotes vexillifer', extinct: '2006 (declared)', lastSeen: '2002', cause: 'Fishing gear, boat traffic, dams', emoji: '🐬', fact: 'A river dolphin from China, declared functionally extinct after a 2006 survey found none.' },
-  { name: 'Pyrenean Ibex', species: 'Capra pyrenaica pyrenaica', extinct: '6 Jan 2000', lastSeen: '6 Jan 2000', cause: 'Hunting, competition with livestock', emoji: '🐐', fact: 'A wild goat from Spain. A clone of it was born in 2003 but lived only a few minutes.' },
-  { name: 'Quagga', species: 'Equus quagga quagga', extinct: '12 Aug 1883', lastSeen: '12 Aug 1883 (Amsterdam zoo)', cause: 'Hunting for meat and hides', emoji: '🦓', fact: 'A half-striped zebra from South Africa, hunted until none were left.' },
-  { name: 'Thylacine (Tasmanian Tiger)', species: 'Thylacinus cynocephalus', extinct: '7 Sep 1936', lastSeen: '1930 (in the wild)', cause: 'Bounty hunting, disease', emoji: '🐯', fact: 'A striped marsupial predator. The last known one died in a zoo in Hobart.' },
-  { name: 'Japanese Sea Lion', species: 'Zalophus japonicus', extinct: 'Late 1970s', lastSeen: '1974', cause: 'Hunting for oil and skins', emoji: '🦭', fact: 'Lived around the Sea of Japan. Hunted for oil and skins and captured for circuses until it disappeared.' },
-  { name: 'Caribbean Monk Seal', species: 'Neomonachus tropicalis', extinct: '2008 (declared)', lastSeen: '1952', cause: 'Hunting for oil', emoji: '🦭', fact: 'The only seal native to the Caribbean.' },
-  { name: 'Aurochs', species: 'Bos primigenius', extinct: '1627', lastSeen: '1627', cause: 'Hunting, habitat loss', emoji: '🐂', fact: 'The wild ancestor of modern cattle. The last one died in a Polish forest.' },
-  { name: "Steller's Sea Cow", species: 'Hydrodamalis gigas', extinct: '1768', lastSeen: '1768', cause: 'Hunting for meat', emoji: '🐋', fact: 'A giant relative of the manatee, up to 9 m long. Hunted out within 27 years of being discovered.' },
-  { name: 'Western Black Rhino', species: 'Diceros bicornis longipes', extinct: '2011 (declared)', lastSeen: '2006', cause: 'Poaching for its horn', emoji: '🦏', fact: 'A subspecies of black rhino from Central Africa.' },
-  { name: 'Woolly Mammoth', species: 'Mammuthus primigenius', extinct: '~2000 BCE', lastSeen: '~2000 BCE (Wrangel Island)', cause: 'Warming climate, human hunting', emoji: '🦣', fact: 'The last mammoths survived on Wrangel Island while the pyramids of Egypt were being built.' },
+  { name: 'Xerces Blue Butterfly', species: 'Glaucopsyche xerces', emoji: '🦋', img: 'xercesbluebutterfly.png', fact: 'Lived only in the sand dunes of San Francisco. It vanished as the city built over its habitat.',
+    about: [
+      'The Xerces blue was a small butterfly, only about 2.5 cm across. The tops of the males\' wings were a shimmering blue, the females\' a duller brown, and underneath both had soft gray wings with bright white spots.',
+      'It lived only in the coastal sand dunes of the San Francisco peninsula. Its caterpillars fed on dune plants such as deerweed and lupines, and ants tended them in return for a sweet liquid the caterpillars made.',
+      'As San Francisco grew, houses, roads and military bases were built over the dunes. The last ones were seen in the early 1940s, making it the first American butterfly known to be wiped out by city building. The Xerces Society, which protects insects, is named after it.',
+    ] },
+  { name: 'Golden Toad', species: 'Incilius periglenes', emoji: '🐸', fact: 'Bright orange toads from a single cloud forest in Costa Rica.',
+    about: [
+      'Male golden toads were a glowing, almost neon orange. Females looked completely different: dark olive to black, with red spots edged in yellow. Scientists first described the species in 1966.',
+      'They lived in a patch of cloud forest only a few square kilometers wide, high in the mountains of Monteverde, Costa Rica. Most of the year they hid underground, coming out for a few weeks in the spring rains to breed in small pools.',
+      'In 1987 more than 1,500 adults were counted. The next year only about ten were found, and in 1989 just one male, last seen on 15 May. Unusually dry, warm weather and the deadly chytrid fungus, which has killed frogs and toads around the world, are thought to be to blame.',
+    ] },
+  { name: 'Bramble Cay Melomys', species: 'Melomys rubicola', emoji: '🐭', fact: 'A small rodent from one tiny island. It is thought to be the first mammal wiped out by climate change.',
+    about: [
+      'The Bramble Cay melomys was a small brown rodent with a long, scaly tail. It lived on just one place on Earth: Bramble Cay, a tiny coral island in the Torres Strait at the top of the Great Barrier Reef, Australia.',
+      'The island is only about 340 m long and rises just a few meters above the sea. In 1978 several hundred melomys lived there, feeding on the low plants that covered it.',
+      'Rising seas and stronger storm surges washed over the island again and again, killing almost all of its plants. The last melomys was seen in 2009 and a careful search in 2014 found none. It was declared extinct in 2016, the first mammal known to be lost to human-caused climate change.',
+    ] },
+  { name: 'Carolina Parakeet', species: 'Conuropsis carolinensis', emoji: '🦜', img: 'carolinaparakeet.png', fact: 'The only parrot native to the eastern United States. The last one, Incas, died at the Cincinnati Zoo.',
+    about: [
+      'The Carolina parakeet was bright green with a yellow head and an orange face. It was the only parrot native to the eastern United States, living in forests and along rivers from the Ohio Valley down to Florida.',
+      'Noisy flocks fed on seeds and fruit, including the prickly, poisonous cocklebur. Farmers shot them as pests in their orchards, their feathers decorated women\'s hats, and forests were cleared. When one bird was shot, the rest of the flock would circle back to it, making them easy to kill.',
+      'The last known Carolina parakeet, a male named Incas, died at the Cincinnati Zoo on 21 February 1918, in the same cage where Martha, the last passenger pigeon, had died a few years before.',
+    ] },
+  { name: 'Passenger Pigeon', species: 'Ectopistes migratorius', emoji: '🕊️', img: 'passengeerpigeon.png', fact: 'Once the most common bird in North America, flying in flocks of billions. The last one, Martha, died in a zoo.',
+    about: [
+      'Passenger pigeons were once probably the most common bird in North America, with a population of several billion. Flocks were so large they could darken the sky for hours, even days, as they passed overhead.',
+      'They were sleek birds with long tails; males had blue-gray backs and copper-pink breasts. They nested together in enormous colonies in the eastern forests, where hunters shot and netted them by the thousands and shipped them by train to sell as cheap meat in the cities.',
+      'With the forests cut down and hunting never stopping, the huge flocks collapsed within a few decades. The last confirmed wild bird was shot in Ohio in 1900. The very last one, Martha, died at the Cincinnati Zoo on 1 September 1914.',
+    ] },
+  { name: 'Heath Hen', species: 'Tympanuchus cupido cupido', emoji: '🐔', fact: 'A wild prairie chicken of the US East Coast. The last one, "Booming Ben", lived alone on Martha\'s Vineyard.',
+    about: [
+      'The heath hen was an eastern cousin of the prairie chicken. In spring the males gathered to dance, stamping their feet, puffing up orange air sacs on their necks and making a deep booming sound.',
+      'It was once common in the scrubby heathlands of the East Coast, from New England down to Virginia. Hunting and the loss of its habitat wiped it out on the mainland by around 1870, leaving the last birds on the island of Martha\'s Vineyard.',
+      'A reserve was set up for it in 1908 and numbers climbed to about 2,000, but a wildfire, hard winters, hawks and diseases caught from farm poultry knocked them back down. By 1929 only one male was left, nicknamed Booming Ben. He was last seen on 11 March 1932.',
+    ] },
+  { name: 'Laughing Owl', species: 'Ninox albifacies', emoji: '🦉', img: 'laughingowl.png', fact: 'A New Zealand owl named for its shrieking, laughing call.',
+    about: [
+      'The laughing owl, or whēkau in Māori, was found only in New Zealand. It was a sturdy brown owl with a white face, named for its call: a series of loud, dismal shrieks that sounded like mad laughter.',
+      'It nested on the ground among rocks and hunted insects, lizards, small birds, and later the rats and mice brought by people. Because it nested on the ground it had little defense against new predators.',
+      'In the 1880s stoats, ferrets and weasels were brought to New Zealand to control rabbits. Together with cats and land clearing they drove the owl into rapid decline. The last confirmed one was found dead at Bluecliffs Station in Canterbury in 1914.',
+    ] },
+  { name: 'Ivory-billed Woodpecker', species: 'Campephilus principalis', emoji: '🐦', img: 'ivorybilledwoodpecker.png', fact: 'A huge woodpecker of old southern US swamp forests. People still search for it.',
+    about: [
+      'The ivory-billed woodpecker was one of the largest woodpeckers in the world, about 50 cm long, with glossy black feathers, big white wing patches and a pale ivory bill. Males had a bright red crest; females\' crests were black.',
+      'It lived in the old swamp forests of the southeastern United States, with a separate population in Cuba. It needed huge areas of old trees, peeling the bark off dead ones to reach the beetle grubs underneath.',
+      'Logging cleared nearly all of those forests by the early 1900s. The last widely accepted sighting in the US was in 1944 in Louisiana. People have reported seeing it since, most famously in Arkansas in 2004, but no one has been able to prove it, so it has never been officially declared extinct.',
+    ] },
+  { name: 'Great Auk', species: 'Pinguinus impennis', emoji: '🐧', fact: 'A flightless seabird of the North Atlantic. The last known pair was killed on Eldey Island, Iceland.',
+    about: [
+      'The great auk was a flightless seabird about 80 cm tall, black on top and white underneath. It was the original "penguin": the name was used for it long before it was given to the birds of the Southern Hemisphere.',
+      'Clumsy on land but a powerful swimmer, it dove deep for fish in the cold North Atlantic. It came ashore only to breed, crowding onto a few rocky islands off Newfoundland, Iceland and Scotland.',
+      'Sailors killed great auks in huge numbers for their meat, eggs, oil and soft feathers. As they grew rare, collectors paid high prices for skins and eggs. The last known pair was killed on Eldey Island, Iceland, on 3 June 1844, and their egg was crushed.',
+    ] },
+  { name: 'Dodo', species: 'Raphus cucullatus', emoji: '🦤', img: 'dodo.png', fact: 'A flightless bird from Mauritius. Gone less than a century after sailors arrived.',
+    about: [
+      'The dodo was a flightless bird about 1 m tall that lived only on the island of Mauritius in the Indian Ocean. Its closest living relative is the Nicobar pigeon: the dodo was really a giant ground-living pigeon.',
+      'With no predators on the island, it had no need to fly or to fear anything. Dutch sailors first recorded it in 1598.',
+      'Sailors did eat dodos, but the bigger damage came from the animals they brought: rats, pigs and monkeys that ate the eggs from nests on the ground, while forests were cut down. The last widely accepted sighting was in 1662, and by about 1681 the dodo was gone, giving us the saying "dead as a dodo."',
+    ] },
+  { name: 'Pinta Island Tortoise', species: 'Chelonoidis abingdonii', emoji: '🐢', fact: 'A Galápagos giant tortoise. The last one, Lonesome George, died at about 100 years old.',
+    about: [
+      'The Pinta Island tortoise was a giant tortoise from Pinta, an island in the northern Galápagos. Its shell rose up at the front like a saddle, letting it stretch its neck high to reach plants.',
+      'In the 1800s whalers and sailors took tortoises by the thousands as food, because they could stay alive in a ship\'s hold for months without eating. Then goats were let loose on Pinta in 1959 and ate most of the plants the tortoises needed.',
+      'In 1971 a single male was found on the island, soon known as Lonesome George. For 40 years scientists tried to help him breed, but none of the eggs hatched. He died on 24 June 2012, at about 100 years old. Tortoises with some Pinta ancestry have since been found on another island, giving hope that the line could be brought back.',
+    ] },
+  { name: 'Baiji (Yangtze River Dolphin)', species: 'Lipotes vexillifer', emoji: '🐬', fact: 'A river dolphin from China, declared functionally extinct after a 2006 survey found none.',
+    about: [
+      'The baiji was a pale gray dolphin with a long, slightly upturned beak, found only in the Yangtze River in China. Its eyes were tiny and it could barely see in the muddy water, so it found its way and its food with echolocation.',
+      'It was sometimes called the "goddess of the Yangtze." In the 1950s there may have been thousands. By 1980 there were about 400, and a 1997 survey counted only 13.',
+      'Fishing hooks and nets, electric fishing, boat strikes, pollution and dams all took their toll on one of the busiest rivers in the world. A six-week survey along the river in 2006 found none, and it was declared functionally extinct, the first dolphin driven to extinction by humans.',
+    ] },
+  { name: 'Pyrenean Ibex', species: 'Capra pyrenaica pyrenaica', emoji: '🐐', fact: 'A wild goat from Spain. A clone of it was born in 2003 but lived only a few minutes.',
+    about: [
+      'The Pyrenean ibex, or bucardo, was a wild mountain goat from the Pyrenees, the mountains between Spain and France. Males had thick, curving horns and were sure-footed climbers on steep rocky slopes.',
+      'Hunting, especially for its horns, and competition for grazing with farm animals pushed it into a small corner of what is now Ordesa National Park in Spain. Numbers kept falling until only one female, named Celia, was left.',
+      'Before she died, scientists took skin cells from her ear and froze them. Celia was killed by a falling tree on 6 January 2000. In 2003 scientists used her cells to clone a baby ibex, the first extinct animal ever brought back to life, but the kid lived only a few minutes because of a lung defect.',
+    ] },
+  { name: 'Quagga', species: 'Equus quagga quagga', emoji: '🦓', fact: 'A half-striped zebra from South Africa, hunted until none were left.',
+    about: [
+      'The quagga was a kind of plains zebra from South Africa. It had stripes only on its head, neck and front, fading away to a plain brown back end and whitish legs. Its name comes from its call, which sounded like "kwa-ha."',
+      'Large herds once grazed the dry plains of the Karoo. Settlers hunted them heavily for meat and leather and to keep the grass for their own livestock.',
+      'The last wild quaggas were probably gone by the late 1870s, and the very last one, a mare, died at the Amsterdam zoo on 12 August 1883. In 1984 the quagga became the first extinct animal to have its DNA studied, and the Quagga Project has been breeding zebras to bring back its look ever since.',
+    ] },
+  { name: 'Thylacine (Tasmanian Tiger)', species: 'Thylacinus cynocephalus', emoji: '🐯', fact: 'A striped marsupial predator. The last known one died in a zoo in Hobart.',
+    about: [
+      'The thylacine looked a bit like a dog with tiger-like stripes across its lower back, but it was a marsupial, more closely related to kangaroos. It was the largest meat-eating marsupial of modern times, and females carried their young in a pouch.',
+      'It disappeared from mainland Australia thousands of years ago but survived on the island of Tasmania. When European settlers arrived and started farming sheep, the thylacine was blamed for killing their flocks.',
+      'From 1888 to 1909 the government paid a reward for every one killed, and more than 2,000 were. Disease and habitat loss finished the job. The last known thylacine died at the Hobart zoo on 7 September 1936. People still report sightings, but none has ever been confirmed.',
+    ] },
+  { name: 'Japanese Sea Lion', species: 'Zalophus japonicus', emoji: '🦭', fact: 'Lived around the Sea of Japan. Hunted for oil and skins and captured for circuses until it disappeared.',
+    about: [
+      'The Japanese sea lion was a close relative of the California sea lion. Males were large and dark gray-brown, much bigger than the females, and gathered on beaches and rocky islets to breed.',
+      'It lived along the coasts of Japan and the Korean Peninsula and around the Sea of Japan, feeding on fish and squid.',
+      'In the early 1900s thousands were killed for their oil, skins and whiskers, and young ones were caught for circuses. The population crashed, and the last confirmed record was a young sea lion caught off Hokkaido in 1974.',
+    ] },
+  { name: 'Caribbean Monk Seal', species: 'Neomonachus tropicalis', emoji: '🦭', fact: 'The only seal native to the Caribbean.',
+    about: [
+      'The Caribbean monk seal was a brown-gray seal about 2.4 m long, the only seal native to the Caribbean Sea and the Gulf of Mexico. It rested on sandy beaches and low islands and fed on fish and other sea life.',
+      'It may have been the first New World animal Columbus\'s crew wrote about, when they killed eight "sea wolves" in 1494. For centuries after that, seals were killed for the oil in their blubber, which was burned in lamps and used to grease machinery.',
+      'The last confirmed sighting was in 1952 at Serranilla Bank, between Jamaica and Nicaragua. After years of searching found nothing, it was officially declared extinct in 2008. Its relatives, the Hawaiian and Mediterranean monk seals, are endangered today.',
+    ] },
+  { name: 'Aurochs', species: 'Bos primigenius', emoji: '🐂', fact: 'The wild ancestor of modern cattle. The last one died in a Polish forest.',
+    // `about` turns on the full detail view behind "Read more"; animals without it still link to their own page
+    about: [
+      'The aurochs was the wild ancestor of almost all cattle alive today. Bulls stood up to about 1.8 m at the shoulder, far bigger than most modern cows, and carried long horns that curved forward.',
+      'Bulls were nearly black with a pale stripe down the spine, while cows were a reddish brown. Herds once roamed the grasslands and open woods of Europe, Asia and North Africa, and Stone Age people painted them on the walls of caves such as Lascaux.',
+      'People tamed aurochs about 10,000 years ago, but the wild herds kept shrinking as forests were cleared for farms and nobles hunted them. The last one, a female, died in the Jaktorów Forest in Poland in 1627.',
+    ] },
+  { name: "Steller's Sea Cow", species: 'Hydrodamalis gigas', emoji: '🐋', fact: 'A giant relative of the manatee, up to 9 m long. Hunted out within 27 years of being discovered.',
+    about: [
+      'Steller\'s sea cow was an enormous relative of the manatee, up to about 9 m long and weighing several tonnes. It had thick, rough skin like tree bark and no teeth, chewing with hard plates instead.',
+      'It lived in the cold waters around the Commander Islands in the Bering Sea, grazing on kelp in shallow water. It was slow and gentle and probably couldn\'t dive underwater at all.',
+      'Scientists learned of it in 1741, when the naturalist Georg Steller was shipwrecked on Bering Island with an expedition. Fur hunters who followed killed the sea cows for their meat and fat, and by 1768, just 27 years later, they were gone.',
+    ] },
+  { name: 'Western Black Rhino', species: 'Diceros bicornis longipes', emoji: '🦏', fact: 'A subspecies of black rhino from Central Africa.',
+    about: [
+      'The western black rhino was a subspecies of black rhino that once roamed the dry grasslands and savannas of central and western Africa. Like other black rhinos, it had two horns and a hooked upper lip for pulling leaves off bushes.',
+      'It was hunted heavily in the 1900s, but the real disaster was poaching for its horns, which sell for high prices in illegal markets. By the end of the century, the last ones lived only in northern Cameroon.',
+      'Around 2001 only about ten were left, and surveys in 2006 found none. It was declared extinct in 2011. Other kinds of black rhino survive, thanks to strong protection.',
+    ] },
 ];
 
 const S = 1;              // block size
@@ -111,39 +338,427 @@ const SETTLE_TIME = 0.18; // little rock back after landing
 const FLEE_RADIUS = 3;    // how close the cursor gets (in block widths) before a block runs
 const FLEE_SPEEDUP = 0.5; // a scared block tips over in half the time, still slower than a mouse
 const EDGE = new THREE.Color(0x8a7f70);
-const ACCENT = new THREE.Color(0xb5452b);
+const ACCENT = new THREE.Color(0xffffff);
 const UP = new THREE.Vector3(0, 1, 0);
 const rand = (a, b) => a + Math.random() * (b - a);
 
 // ---------- scene ----------
+const lowPower = matchMedia('(pointer: coarse)').matches || innerWidth < 800;
+
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.domElement.id = 'world';
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#f3ede1');
+scene.background = new THREE.Color('#3a3a3a');
 
 const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 15, 10);
 camera.lookAt(0, 0, 0);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0xd8cbb4, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-sun.position.set(6, 14, 5);
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a5a20, 1.0));
+const sun = new THREE.DirectionalLight(0xfff3e0, 2.4);
+sun.position.set(8, 14, 3);
+sun.target.position.set(0, 0, -2);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.radius = 6;
-Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22 });
-scene.add(sun);
+sun.shadow.mapSize.set(lowPower ? 2048 : 4096, lowPower ? 2048 : 4096);
+Object.assign(sun.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 50 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: 0.12 }));
+// flat soil under the grass (the blocks roll on a flat floor)
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ color: '#5b4129', roughness: 1 }));
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
+
+// ---------- grass (same as grass.html) ----------
+// grass covers a rectangle big enough to fill the screen from the fixed camera
+const FIELD_W = 48;      // meters, left to right
+const FIELD_D = 26;      // meters, far to near
+const FIELD_CZ = -2;     // center of the field (the camera sees more ground beyond the origin than in front of it)
+const SIM_NX = 208;      // resolution of the grass spring simulation (~23 cm cells)
+const SIM_NZ = 112;
+const BLADE_COUNT = lowPower ? 160000 : 500000;
+const GRASS_STEP = 1 / 120; // fixed physics time step
+
+// grass springs: a = F - K*bend - C*velocity (underdamped, so it wobbles back into place)
+const SPRING_K = 70;
+const SPRING_C = 5;
+const MAX_BEND = 1.45;   // radians, about flat
+
+function hash2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
+function noise2(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+// Each cell holds a bend vector (x, z) in radians and its velocity. Things touching the grass push on it,
+// a spring pulls it back upright, and damping bleeds off energy. Uploaded to the GPU every frame.
+const cells = SIM_NX * SIM_NZ;
+const cellW = FIELD_W / SIM_NX, cellD = FIELD_D / SIM_NZ;
+const minX = -FIELD_W / 2, minZ = FIELD_CZ - FIELD_D / 2;
+const bendX = new Float32Array(cells), bendZ = new Float32Array(cells);
+const velX = new Float32Array(cells), velZ = new Float32Array(cells);
+const forceX = new Float32Array(cells), forceZ = new Float32Array(cells);
+const simData = new Uint16Array(cells * 4);
+const simTex = new THREE.DataTexture(simData, SIM_NX, SIM_NZ, THREE.RGBAFormat, THREE.HalfFloatType);
+simTex.magFilter = simTex.minFilter = THREE.LinearFilter;
+simTex.needsUpdate = true;
+
+function stepGrass(dt, pushers) {
+  forceX.fill(0);
+  forceZ.fill(0);
+  for (const p of pushers) {
+    const reach = p.r * 1.8;
+    const i0 = Math.max(0, Math.floor((p.x - reach - minX) / cellW));
+    const i1 = Math.min(SIM_NX - 1, Math.floor((p.x + reach - minX) / cellW));
+    const j0 = Math.max(0, Math.floor((p.z - reach - minZ) / cellD));
+    const j1 = Math.min(SIM_NZ - 1, Math.floor((p.z + reach - minZ) / cellD));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = minX + (i + 0.5) * cellW - p.x;
+        const dz = minZ + (j + 0.5) * cellD - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d > reach) continue;
+        const f = 1 - d / reach;
+        const w = f * f * (3 - 2 * f);
+        const inv = d > 1e-4 ? 1 / d : 0;
+        const k = j * SIM_NX + i;
+        // pushed outward from the object, and dragged along the way it is moving
+        forceX[k] += p.strength * w * dx * inv + p.vx * w * p.drag;
+        forceZ[k] += p.strength * w * dz * inv + p.vz * w * p.drag;
+      }
+    }
+  }
+  for (let k = 0; k < cells; k++) {
+    velX[k] += (forceX[k] - SPRING_K * bendX[k] - SPRING_C * velX[k]) * dt;
+    velZ[k] += (forceZ[k] - SPRING_K * bendZ[k] - SPRING_C * velZ[k]) * dt;
+    bendX[k] += velX[k] * dt;
+    bendZ[k] += velZ[k] * dt;
+    const b = Math.hypot(bendX[k], bendZ[k]);
+    if (b > MAX_BEND) { // can't bend past the ground
+      const s = MAX_BEND / b;
+      bendX[k] *= s; bendZ[k] *= s;
+      velX[k] *= 0.5; velZ[k] *= 0.5;
+    }
+  }
+}
+
+// ---------- dying grass (same as grass.html) ----------
+// Wherever the cursor touches, the grass (and the soil under it) dies: it drains to grayscale and wilts.
+// Each spot remembers when it was last touched; 3 seconds later it starts growing back.
+const DIE_RADIUS = 0.9;   // meters around the cursor
+const DIE_SPEED = 3.5;    // how fast it dies under the cursor (fully dead in under half a second)
+const REGROW_DELAY = 3;   // seconds after the last touch before it grows back
+const REGROW_TIME = 1.5;  // seconds to fully recover
+const death = new Float32Array(cells).fill(1); // 0 = alive, 1 = dead: the whole field starts (and stays) dead
+const regrowTimer = new Float32Array(cells);
+
+function updateDeath(dt, touch) {
+  if (touch) {
+    const i0 = Math.max(0, Math.floor((touch.x - DIE_RADIUS - minX) / cellW));
+    const i1 = Math.min(SIM_NX - 1, Math.floor((touch.x + DIE_RADIUS - minX) / cellW));
+    const j0 = Math.max(0, Math.floor((touch.z - DIE_RADIUS - minZ) / cellD));
+    const j1 = Math.min(SIM_NZ - 1, Math.floor((touch.z + DIE_RADIUS - minZ) / cellD));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const d = Math.hypot(minX + (i + 0.5) * cellW - touch.x, minZ + (j + 0.5) * cellD - touch.z);
+        if (d > DIE_RADIUS) continue;
+        const f = 1 - d / DIE_RADIUS;
+        const k = j * SIM_NX + i;
+        death[k] = Math.min(1, death[k] + DIE_SPEED * f * f * (3 - 2 * f) * dt);
+        regrowTimer[k] = REGROW_DELAY;
+      }
+    }
+  }
+  for (let k = 0; k < cells; k++) {
+    if (regrowTimer[k] > 0) regrowTimer[k] -= dt;
+    else if (death[k] > 0) death[k] = Math.max(0, death[k] - dt / REGROW_TIME);
+  }
+}
+
+function uploadGrass() {
+  const toHalf = THREE.DataUtils.toHalfFloat;
+  for (let k = 0; k < cells; k++) {
+    simData[k * 4] = toHalf(bendX[k]);
+    simData[k * 4 + 1] = toHalf(bendZ[k]);
+    simData[k * 4 + 2] = toHalf(death[k]);
+  }
+  simTex.needsUpdate = true;
+}
+
+const grassUniforms = {
+  uSim: { value: simTex },
+  uFieldMin: { value: new THREE.Vector2(minX, minZ) },
+  uFieldSize: { value: new THREE.Vector2(FIELD_W, FIELD_D) },
+  uTime: { value: 0 },
+  // carved text: a screen-sized mask. red = the letters, green = a wider soft zone where the grass is cleared
+  uText: { value: null },
+  uTextTexel: { value: new THREE.Vector2(1 / 1024, 1 / 1024) },
+  uReveal: { value: 0 },  // 0 -> 1 carves the letters in from left to right
+  uFade: { value: 0 },    // 1 -> 0 lets the grass grow back over them
+};
+
+// shared by the ground and the grass: where on screen a point is, and how carved the text is there
+const CARVE_GLSL = /* glsl */`
+  uniform sampler2D uText;
+  uniform vec2 uTextTexel;
+  uniform float uReveal;
+  uniform float uFade;
+  bool onScreen(vec2 uv) { return all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))); }
+  float carveSweep(vec2 uv) { return clamp((uReveal * 1.4 - uv.x) / 0.4, 0.0, 1.0) * uFade; }
+  float hashG(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noiseG(vec2 p) { // smooth value noise, 0..1
+    vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hashG(i), hashG(i + vec2(1.0, 0.0)), u.x), mix(hashG(i + vec2(0.0, 1.0)), hashG(i + 1.0), u.x), u.y);
+  }
+`;
+
+// the soil turns gray where the grass has died
+ground.material.onBeforeCompile = shader => {
+  Object.assign(shader.uniforms, grassUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vGroundXZ;\nvarying vec4 vTextClip;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundXZ = (modelMatrix * vec4(position, 1.0)).xz;')
+    .replace('#include <project_vertex>', '#include <project_vertex>\nvTextClip = gl_Position;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform sampler2D uSim;\nuniform vec2 uFieldMin;\nuniform vec2 uFieldSize;\nvarying vec2 vGroundXZ;\nvarying vec4 vTextClip;\n' + CARVE_GLSL)
+    .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+      vec2 guv = (vGroundXZ - uFieldMin) / uFieldSize;
+      float dead = all(greaterThan(guv, vec2(0.0))) && all(lessThan(guv, vec2(1.0))) ? texture2D(uSim, guv).z : 0.0;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), dead);
+      vec2 tuv = vTextClip.xy / vTextClip.w * 0.5 + 0.5;
+      if (onScreen(tuv)) {
+        float sw = carveSweep(tuv);
+        // crumbly edges: nudge the lookup with a little noise so the strokes look dug, not printed
+        vec2 wob = vec2(noiseG(vGroundXZ * 9.0), noiseG(vGroundXZ * 9.0 + 17.0)) - 0.5;
+        vec2 cuv = tuv + wob * uTextTexel * 5.0;
+        float m = texture2D(uText, cuv).r * sw;
+        vec2 dy = vec2(0.0, uTextTexel.y * 3.5);
+        // compare above and below: the upper wall of a groove falls in shadow, the lower wall catches the light
+        float d = (texture2D(uText, cuv - dy).r - texture2D(uText, cuv + dy).r) * sw;
+        // loose, grainy dirt at the bottom of the groove
+        float grain = noiseG(vGroundXZ * 60.0) * 0.6 + noiseG(vGroundXZ * 14.0) * 0.4;
+        vec3 dirt = vec3(0.46, 0.4, 0.33) * (0.7 + 0.5 * grain);
+        diffuseColor.rgb = mix(diffuseColor.rgb, dirt, m);
+        diffuseColor.rgb *= 1.0 - 0.8 * max(d, 0.0);
+        diffuseColor.rgb += vec3(0.32) * max(-d, 0.0) * (0.6 + 0.4 * grain);
+      }`);
+};
+
+const BEND_DECLS = /* glsl */`
+  uniform sampler2D uSim;
+  uniform vec2 uFieldMin;
+  uniform vec2 uFieldSize;
+  uniform float uTime;
+  ${CARVE_GLSL}
+  attribute vec3 aOffset;   // root of the blade on the ground
+  attribute float aYaw;     // which way the flat side faces
+  attribute float aHeight;
+  attribute float aWidth;
+  attribute vec2 aLean;     // natural resting lean
+  attribute float aTint;
+  varying vec3 vGrass;
+`;
+
+// Bends each blade along a circular arc so it keeps its length. Total bend = resting lean + spring sim.
+const BEND_BODY = flower => /* glsl */`
+  vec4 sim = texture2D(uSim, (aOffset.xz - uFieldMin) / uFieldSize);
+  vec2 push = sim.xy;
+  float dead = clamp(sim.z, 0.0, 1.0);
+  // a slow wind blows across the field in rolling gusts
+  float gust = sin(uTime * 0.7 - aOffset.x * 0.22 + aOffset.z * 0.08) * 0.5 + 0.5;
+  gust = gust * gust * (0.6 + 0.4 * sin(uTime * 2.3 - aOffset.x * 0.9 + aOffset.z * 0.6));
+  vec2 wind = vec2(0.95, 0.3) * (0.06 + 0.22 * gust);
+  vec2 B = aLean * (1.0 + 2.0 * dead) + push + wind;  // dying blades wilt over
+  float H = aHeight * (1.0 - 0.25 * dead);       // and shrivel a little
+  // carved text: blades rooted inside the letters sink away so the soil shows
+  vec4 tClip = projectionMatrix * viewMatrix * vec4(aOffset, 1.0);
+  vec2 tuv = tClip.xy / tClip.w * 0.5 + 0.5;
+  float carve = onScreen(tuv) ? texture2D(uText, tuv).g * carveSweep(tuv) : 0.0;
+  float carveKeep = 1.0 - smoothstep(0.12, 0.55, carve);
+  H *= carveKeep;
+  float bl = length(B);
+  vec3 bendDir = bl > 1e-4 ? vec3(B.x, 0.0, B.y) / bl : vec3(1.0, 0.0, 0.0);
+  float b = clamp(bl, 1e-3, 1.5);
+  float s = position.y;
+  float bs = b * s;
+  vec3 side = vec3(cos(aYaw), 0.0, -sin(aYaw));
+  vec3 gPos = aOffset + side * position.x * aWidth
+    + bendDir * (H / b * (1.0 - cos(bs)))
+    + vec3(0.0, H / b * sin(bs), 0.0);
+  vec3 tangentDir = bendDir * sin(bs) + vec3(0.0, cos(bs), 0.0);
+  vec3 faceN = normalize(cross(side, tangentDir));
+  if (faceN.y < 0.0) faceN = -faceN;
+  vec3 objectNormal = normalize(mix(faceN, vec3(0.0, 1.0, 0.0), 0.45));
+  ${flower ? /* glsl */`
+  if (dot(aHead, aHead) > 0.0) { // petals sit on top of the stem
+    gPos += carveKeep * vec3(aHead.x * cos(aYaw) + aHead.z * sin(aYaw), aHead.y, -aHead.x * sin(aYaw) + aHead.z * cos(aYaw));
+    objectNormal = vec3(0.0, 1.0, 0.0);
+  }
+  vGrass = aColor;
+  ` : /* glsl */`
+  vec3 rootCol = vec3(0.045, 0.11, 0.025);
+  vec3 tipCol = mix(vec3(0.20, 0.38, 0.07), vec3(0.42, 0.48, 0.12), aTint * aTint);
+  vGrass = mix(rootCol, tipCol, smoothstep(0.0, 1.0, s));
+  `}
+  vGrass = mix(vGrass, vec3(dot(vGrass, vec3(0.2126, 0.7152, 0.0722))), dead); // dead = grayscale
+`;
+
+function makeBendMaterial(flower) {
+  const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, metalness: 0 });
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, grassUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + BEND_DECLS + (flower ? 'attribute vec3 aHead;\nattribute vec3 aColor;\n' : ''))
+      .replace('#include <beginnormal_vertex>', BEND_BODY(flower))
+      .replace('#include <begin_vertex>', 'vec3 transformed = gPos;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vGrass;')
+      // both sides of a blade catch light the same way
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+  };
+  mat.customProgramCacheKey = () => (flower ? 'flower' : 'grass');
+  return mat;
+}
+
+// a blade: tapered strip, 1 unit tall, 1 unit wide at the root (scaled per instance in the shader)
+function bladeGeometry(segments) {
+  const pos = [], idx = [];
+  for (let i = 0; i < segments; i++) {
+    const s = i / segments;
+    const w = 0.5 * Math.pow(1 - s, 0.6);
+    pos.push(-w, s, 0, w, s, 0);
+  }
+  pos.push(0, 1, 0);
+  for (let i = 0; i < segments - 1; i++) {
+    const a = i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const last = (segments - 1) * 2;
+  idx.push(last, last + 1, last + 2);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0), 3));
+  g.setIndex(idx);
+  return g;
+}
+
+// a flower: thin stem plus a small white head of five petals around a yellow center
+function flowerGeometry() {
+  const pos = [], head = [], col = [], idx = [];
+  const stem = [0.13, 0.24, 0.05];
+  const white = [0.86, 0.86, 0.82];
+  const yellow = [0.85, 0.6, 0.06];
+  const vert = (x, y, h, c) => { pos.push(x, y, 0); head.push(...h); col.push(...c); return pos.length / 3 - 1; };
+  const segs = 3;
+  for (let i = 0; i <= segs; i++) {
+    const s = i / segs;
+    vert(-0.5, s, [0, 0, 0], stem);
+    vert(0.5, s, [0, 0, 0], stem);
+  }
+  for (let i = 0; i < segs; i++) {
+    const a = i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+    const inner = vert(0, 1, [dx * 0.008, 0.004, dz * 0.008], white);
+    const outer = vert(0, 1, [dx * 0.055, 0.01, dz * 0.055], white);
+    const left = vert(0, 1, [dx * 0.03 + px * 0.016, 0.008, dz * 0.03 + pz * 0.016], white);
+    const right = vert(0, 1, [dx * 0.03 - px * 0.016, 0.008, dz * 0.03 - pz * 0.016], white);
+    idx.push(inner, left, outer, inner, outer, right);
+  }
+  const c = vert(0, 1, [0, 0.013, 0], yellow);
+  const ring = [];
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2;
+    ring.push(vert(0, 1, [Math.cos(a) * 0.012, 0.011, Math.sin(a) * 0.012], yellow));
+  }
+  for (let k = 0; k < 6; k++) idx.push(c, ring[k], ring[(k + 1) % 6]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0), 3));
+  g.setAttribute('aHead', new THREE.Float32BufferAttribute(head, 3));
+  g.setAttribute('aColor', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+// copies a base shape once per plant; place(i) returns where and how that plant grows
+function plantField(base, count, place, material) {
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.index = base.index;
+  for (const name in base.attributes) geo.setAttribute(name, base.attributes[name]);
+  const offset = new Float32Array(count * 3), lean = new Float32Array(count * 2);
+  const yaw = new Float32Array(count), height = new Float32Array(count), width = new Float32Array(count);
+  const tint = new Float32Array(count);
+  let n = 0;
+  for (let i = 0; i < count; i++) {
+    const p = place(i);
+    if (!p) continue;
+    offset.set([p.x, 0, p.z], n * 3);
+    const la = Math.random() * Math.PI * 2;
+    lean.set([Math.cos(la) * p.lean, Math.sin(la) * p.lean], n * 2);
+    yaw[n] = Math.random() * Math.PI * 2;
+    height[n] = p.height;
+    width[n] = p.width;
+    tint[n] = p.tint ?? 0;
+    n++;
+  }
+  geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offset, 3));
+  geo.setAttribute('aLean', new THREE.InstancedBufferAttribute(lean, 2));
+  geo.setAttribute('aYaw', new THREE.InstancedBufferAttribute(yaw, 1));
+  geo.setAttribute('aHeight', new THREE.InstancedBufferAttribute(height, 1));
+  geo.setAttribute('aWidth', new THREE.InstancedBufferAttribute(width, 1));
+  geo.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 1));
+  geo.instanceCount = n;
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.frustumCulled = false; // the shader moves the blades, so the base bounds are meaningless
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
+const randomInField = () => [minX + Math.random() * FIELD_W, minZ + Math.random() * FIELD_D];
+const inField = (x, z) => x >= minX && x <= minX + FIELD_W && z >= minZ && z <= minZ + FIELD_D;
+
+plantField(bladeGeometry(4), BLADE_COUNT, () => {
+  const [x, z] = randomInField();
+  const clump = noise2(x * 0.35, z * 0.35);
+  return {
+    x, z,
+    height: (0.22 + 0.3 * clump) * (0.7 + 0.6 * Math.random()),
+    width: 0.04 + 0.035 * Math.random(),
+    lean: 0.08 + 0.4 * Math.random() ** 2,
+    tint: noise2(x * 0.15 + 10, z * 0.15) * 0.8 + Math.random() * 0.2,
+  };
+}, makeBendMaterial(false));
+
+// flowers grow in patches
+const patches = Array.from({ length: 60 }, () => {
+  const [x, z] = randomInField();
+  return { x, z, r: 0.4 + Math.random() * 0.9 };
+});
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+plantField(flowerGeometry(), lowPower ? 1500 : 3200, i => {
+  const p = patches[i % patches.length];
+  const x = p.x + gauss() * p.r * 1.6, z = p.z + gauss() * p.r * 1.6;
+  if (!inField(x, z)) return null;
+  return { x, z, height: 0.32 + 0.22 * Math.random(), width: 0.008, lean: 0.05 + 0.15 * Math.random() };
+}, makeBendMaterial(true));
 
 // ---------- blocks ----------
 const boxGeo = new RoundedBoxGeometry(S * 0.92, S * 0.92, S * 0.92, 4, 0.06);
@@ -151,20 +766,381 @@ const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(S * 0.92, S * 0.92
 const backMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.BackSide, depthWrite: false, roughness: 0.2 });
 const frontMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false, roughness: 0.05, metalness: 0.1 });
 
-function emojiTexture(emoji) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const ctx = c.getContext('2d');
-  ctx.font = '170px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(emoji, 128, 140);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+// ---------- skeletons ----------
+// Every animal in a box is just bones now, drawn on a canvas facing right.
+const SKELETONS = {
+  'Xerces Blue Butterfly': { type: 'butterfly' },
+  'Golden Toad': { type: 'frog' },
+  'Bramble Cay Melomys': { type: 'quad', leg: 0.5, skull: 36, snout: 0.5, tail: 62, neckUp: 0.6, chest: 0.6 },
+  'Carolina Parakeet': { type: 'bird', tilt: 0.75, legs: 0.7, R: 15, beak: [1.0, 1.4, 0.9], tail: 1.6 },
+  'Passenger Pigeon': { type: 'bird', tilt: 0.25, legs: 0.8, R: 12, beak: [1.0, 0.6, 0.1], tail: 1.4 },
+  'Heath Hen': { type: 'bird', tilt: 0.2, legs: 1, R: 13, beak: [0.9, 0.9, 0.35], body: 1.1 },
+  'Laughing Owl': { type: 'bird', tilt: 1.1, legs: 0.8, R: 22, beak: [0.6, 1.0, 0.6], neck: 0.6 },
+  'Ivory-billed Woodpecker': { type: 'bird', tilt: 0.9, legs: 0.7, R: 15, beak: [2.4, 0.7, 0], tail: 1.4 },
+  'Great Auk': { type: 'bird', tilt: 1.25, legs: 0.55, R: 15, beak: [1.4, 1.8, 0.4], body: 1.15 },
+  'Dodo': { type: 'bird', tilt: 0.35, legs: 0.7, R: 20, beak: [1.8, 1.4, 0.75], body: 1.3, neck: 0.8 },
+  'Pinta Island Tortoise': { type: 'tortoise' },
+  'Baiji (Yangtze River Dolphin)': { type: 'dolphin' },
+  'Pyrenean Ibex': { type: 'quad', leg: 1, skull: 38, horns: 'ibex', tail: 15 },
+  'Quagga': { type: 'quad', leg: 1.05, skull: 60, snout: 0.4, tail: 45, neckUp: 1.3 },
+  'Thylacine (Tasmanian Tiger)': { type: 'quad', leg: 0.7, skull: 52, snout: 0.45, tail: 58, stiffTail: true },
+  'Japanese Sea Lion': { type: 'seal', upright: true },
+  'Caribbean Monk Seal': { type: 'seal' },
+  'Aurochs': { type: 'quad', leg: 0.95, skull: 46, horns: 'cow', tail: 55, hump: 6 },
+  "Steller's Sea Cow": { type: 'seacow' },
+  'Western Black Rhino': { type: 'quad', leg: 0.8, skull: 58, horns: 'rhino', tail: 30, hump: 4, heavy: true },
+  'Woolly Mammoth': { type: 'quad', leg: 1.0, skull: 42, dome: 1.9, tusks: true, tail: 25, hump: 22, neckUp: 0.3, heavy: true },
+};
+
+const BONE = '#f2efe8', BONE_LINE = '#151515';
+
+function boneKit(ctx) {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const dot = (x, y, r, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+  // a dark outline under a pale stroke
+  const two = (w, draw) => {
+    ctx.strokeStyle = BONE_LINE; ctx.lineWidth = w + 4; ctx.beginPath(); draw(); ctx.stroke();
+    ctx.strokeStyle = BONE; ctx.lineWidth = w; ctx.beginPath(); draw(); ctx.stroke();
+  };
+  const k = {
+    ctx,
+    // a long bone with knobbly ends
+    bone(x1, y1, x2, y2, w = 6) {
+      for (const [col, e] of [[BONE_LINE, 2], [BONE, 0]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = w + e * 2;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        dot(x1, y1, w * 0.8 + e, col); dot(x2, y2, w * 0.8 + e, col);
+      }
+    },
+    chain(pts, w = 6) { for (let i = 1; i < pts.length; i++) k.bone(...pts[i - 1], ...pts[i], w); },
+    curve(x1, y1, cx, cy, x2, y2, w = 4) { two(w, () => { ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); }); },
+    // a solid bony shape (skull, pelvis, shell...)
+    shape(draw, line = 2.5) {
+      ctx.beginPath(); draw(ctx); ctx.closePath();
+      ctx.fillStyle = BONE; ctx.fill();
+      ctx.strokeStyle = BONE_LINE; ctx.lineWidth = line; ctx.stroke();
+    },
+    hole(x, y, rx, ry = rx) { ctx.fillStyle = BONE_LINE; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); },
+    seam(draw, w = 1.6) { ctx.strokeStyle = BONE_LINE; ctx.lineWidth = w; ctx.beginPath(); draw(ctx); ctx.stroke(); },
+    // n points along a quadratic curve, radius r0 -> r1
+    path(x0, y0, cx, cy, x1, y1, n, r0, r1) {
+      const pts = [];
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1), u = 1 - t;
+        pts.push([u * u * x0 + 2 * u * t * cx + t * t * x1, u * u * y0 + 2 * u * t * cy + t * t * y1, r0 + (r1 - r0) * t]);
+      }
+      return pts;
+    },
+    // a column of vertebrae
+    vert(pts) {
+      for (const [x, y, r] of pts) dot(x, y, r + 1.8, BONE_LINE);
+      for (const [x, y, r] of pts) dot(x, y, r, BONE);
+      for (const [x, y, r] of pts) dot(x, y, r * 0.28, '#b9b5ac');
+    },
+    // ribs hanging off spine points, sweeping back as they go down
+    ribs(pts, len, w = 3.5, sweep = 1) {
+      for (const [x, y] of pts) k.curve(x, y, x + 14 * sweep, y + len * 0.55, x - 4 * sweep, y + len, w);
+    },
+    mirror(draw) { ctx.save(); ctx.translate(256, 0); ctx.scale(-1, 1); draw(); ctx.restore(); },
+    faint(draw, a = 0.55) { ctx.save(); ctx.globalAlpha = a; draw(); ctx.restore(); },
+  };
+  return k;
 }
 
-const loader = new THREE.TextureLoader();
+// a mammal skull seen from the side; (x, y) is the back of the skull where the neck joins
+function mammalSkull(k, x, y, len, o = {}) {
+  const h = len * (o.snout ?? 0.5), dome = o.dome ?? 1;
+  // lower jaw first, so the skull sits on top of it
+  k.shape(c => {
+    c.moveTo(x + len * 0.12, y + h * 0.45);
+    c.quadraticCurveTo(x + len * 0.2, y + h * 1.05, x + len * 0.35, y + h * 0.9);
+    c.lineTo(x + len * 0.92, y + h * 0.72);
+    c.lineTo(x + len * 0.93, y + h * 0.5);
+    c.lineTo(x + len * 0.3, y + h * 0.55);
+  });
+  k.shape(c => {
+    c.moveTo(x - 3, y - h * 0.15);
+    c.quadraticCurveTo(x + len * 0.18, y - h * 1.05 * dome, x + len * 0.5, y - h * 0.5 * (1 + (dome - 1) * 0.6));
+    c.quadraticCurveTo(x + len * 0.85, y - h * 0.3, x + len, y + h * 0.05);
+    c.lineTo(x + len * 0.97, y + h * 0.45);
+    c.quadraticCurveTo(x + len * 0.55, y + h * 0.42, x + len * 0.25, y + h * 0.55);
+    c.quadraticCurveTo(x + 2, y + h * 0.5, x - 3, y - h * 0.15);
+  });
+  // teeth
+  k.seam(c => {
+    for (let i = 0; i < 7; i++) {
+      const tx = x + len * (0.35 + i * 0.09);
+      c.moveTo(tx, y + h * 0.45); c.lineTo(tx, y + h * 0.58);
+    }
+  }, 1.4);
+  k.hole(x + len * 0.36, y - h * 0.12, len * 0.1, len * 0.085);  // eye socket
+  k.hole(x + len * 0.93, y + h * 0.12, len * 0.035, len * 0.05); // nose
+  k.hole(x + len * 0.1, y + h * 0.18, len * 0.04);              // ear
+}
+
+function drawQuad(k, p) {
+  const G = 224;
+  const leg = p.leg ?? 1;
+  const bodyY = G - 108 * leg;
+  const hx = 62, hy = bodyY + (p.hump ? p.hump * 0.3 : 0);
+  const sx = 168, sy = bodyY - (p.hump ?? 0);
+  const L1 = G - hy, L2 = G - sy;
+  const w = p.heavy ? 7.5 : 6;
+  const hind = dx => k.chain([[hx + dx, hy], [hx + 16 + dx, hy + L1 * 0.4], [hx - 2 + dx, hy + L1 * 0.74], [hx + 10 + dx, G]], w);
+  const front = dx => k.chain([[sx - 2 + dx, sy + 8], [sx + 4 + dx, sy + L2 * 0.45], [sx + dx, sy + L2 * 0.8], [sx + 10 + dx, G]], w);
+  k.faint(() => { hind(14); front(14); });
+
+  // tail
+  const tl = p.tail ?? 40;
+  const tail = p.stiffTail
+    ? k.path(hx - 6, hy + 2, hx - tl * 0.5, hy + 6, hx - tl * 0.9, hy + tl * 0.45, Math.max(4, Math.round(tl / 8)), 4, 1.8)
+    : k.path(hx - 6, hy + 2, hx - tl * 0.55, hy, hx - tl * 0.6, hy + tl * 0.85, Math.max(3, Math.round(tl / 8)), 4, 1.6);
+  k.vert(tail);
+
+  // backbone, arched a little
+  const spine = k.path(hx, hy, (hx + sx) / 2, Math.min(hy, sy) - 16, sx, sy, 13, 4.5, 5.5);
+  const chest = (p.chest ?? 0.5) * L2;
+  spine.slice(5, 12).forEach(([x, y], i) => k.ribs([[x, y]], chest * (0.55 + i * 0.07), p.heavy ? 4.5 : 3.5));
+  k.vert(spine);
+
+  // shoulder blade and hip bone
+  k.shape(c => { c.moveTo(sx - 18, sy - 6); c.lineTo(sx - 4, sy - 10); c.lineTo(sx + 2, sy + 14); c.lineTo(sx - 6, sy + 16); });
+  k.shape(c => { c.moveTo(hx - 14, hy - 8); c.quadraticCurveTo(hx + 6, hy - 14, hx + 16, hy - 4); c.lineTo(hx + 4, hy + 14); c.quadraticCurveTo(hx - 8, hy + 14, hx - 14, hy - 8); });
+  k.hole(hx + 1, hy + 3, 3.5);
+
+  // neck and head
+  const nu = p.neckUp ?? 1;
+  const bx = sx + 20, by = sy - 28 * nu;
+  k.vert(k.path(sx, sy, sx + 12, sy - 16 * nu, bx, by, 6, 5, 4));
+  if (p.horns === 'cow') {
+    const len = p.skull;
+    k.curve(bx + len * 0.25, by - len * 0.28, bx - len * 0.35, by - len * 0.6, bx - len * 0.05, by - len * 1.1, 6);
+    k.curve(bx + len * 0.3, by - len * 0.28, bx + len * 0.75, by - len * 0.55, bx + len * 0.55, by - len * 1.05, 6);
+  }
+  if (p.horns === 'ibex') {
+    const len = p.skull, cx = bx + len * 0.3, cy = by - len * 0.3;
+    k.curve(cx, cy, cx - len * 0.2, cy - len * 1.9, cx - len * 1.25, cy - len * 0.6, 8);
+    k.seam(c => {
+      for (let i = 1; i < 9; i++) {
+        const t = i / 9, u = 1 - t;
+        const x = u * u * cx + 2 * u * t * (cx - len * 0.2) + t * t * (cx - len * 1.25);
+        const y = u * u * cy + 2 * u * t * (cy - len * 1.9) + t * t * (cy - len * 0.6);
+        c.moveTo(x - 3, y - 3); c.lineTo(x + 3, y + 3);
+      }
+    }, 1.3);
+  }
+  mammalSkull(k, bx, by, p.skull, p);
+  if (p.horns === 'rhino') {
+    const len = p.skull, h = len * 0.5;
+    k.shape(c => { c.moveTo(bx + len * 0.72, by - h * 0.28); c.quadraticCurveTo(bx + len * 0.92, by - h * 1.2, bx + len * 0.95, by - h * 1.9); c.lineTo(bx + len * 0.97, by - h * 0.1); });
+    k.shape(c => { c.moveTo(bx + len * 0.5, by - h * 0.48); c.quadraticCurveTo(bx + len * 0.62, by - h * 1.1, bx + len * 0.66, by - h * 1.3); c.lineTo(bx + len * 0.72, by - h * 0.38); });
+  }
+  if (p.tusks) {
+    const len = p.skull;
+    k.curve(bx + len * 0.8, by + len * 0.3, bx + len * 1.15, by + len * 1.6, bx + len * 1.35, by + len * 0.7, 9);
+  }
+
+  hind(0);
+  front(0);
+}
+
+function birdBeak(k, cx, cy, R, [len, depth, hook]) {
+  k.shape(c => {
+    c.moveTo(cx + R * 0.6, cy - R * 0.45 * depth);
+    c.quadraticCurveTo(cx + R * (0.8 + len * 0.75), cy - R * (0.35 * depth + 0.25 * hook), cx + R * (0.8 + len), cy + R * (0.15 + hook));
+    c.quadraticCurveTo(cx + R * (0.8 + len * 0.5), cy + R * 0.5 * depth, cx + R * 0.55, cy + R * 0.55 * depth);
+  });
+  k.seam(c => { c.moveTo(cx + R * 0.7, cy + R * 0.1 * depth); c.lineTo(cx + R * (0.75 + len * 0.85), cy + R * (0.1 + hook * 0.7)); });
+  k.hole(cx + R * (0.9 + len * 0.15), cy - R * 0.1 * depth, R * 0.12, R * 0.07);
+}
+
+function drawBird(k, p) {
+  const { ctx } = k;
+  const G = 222, L = 80 * (p.legs ?? 1), body = p.body ?? 1, t = p.tilt ?? 0.3;
+  const hx = 116, hy = G - L - 6;
+  const ct = Math.cos(t), st = Math.sin(t);
+  const toWorld = (x, y) => [hx + (x * ct + y * st) * body, hy + (-x * st + y * ct) * body];
+
+  const leg = dx => {
+    const foot = [hx + 6 + dx, G - 3];
+    k.chain([[hx + dx, hy], [hx + 16 + dx, hy + L * 0.32], [hx - 4 + dx, hy + L * 0.7], foot], 4.5);
+    k.bone(...foot, foot[0] + 20, G, 2.6);
+    k.bone(...foot, foot[0] - 10, G, 2.6);
+  };
+  k.faint(() => leg(10));
+
+  // the body, tipped up by `tilt`
+  ctx.save();
+  ctx.translate(hx, hy);
+  ctx.rotate(-t);
+  ctx.scale(body, body);
+  const tl = p.tail ?? 1;
+  k.vert(k.path(-30, 0, -40 * tl, -2, -48 * tl, 6, 4, 3.5, 2.4));
+  k.shape(c => { c.moveTo(-48 * tl, 2); c.lineTo(-62 * tl, -8); c.lineTo(-56 * tl, 12); });
+  const back = k.path(-30, -2, 6, -12, 42, -10, 10, 4, 4.2);
+  k.ribs(back.slice(4, 9), 30, 3);
+  k.shape(c => { c.moveTo(-34, -4); c.quadraticCurveTo(-8, -16, 12, -4); c.lineTo(-2, 8); c.quadraticCurveTo(-20, 12, -34, -4); });
+  k.hole(-12, 1, 3);
+  k.vert(back);
+  // breastbone with its keel
+  k.shape(c => { c.moveTo(2, 28); c.lineTo(48, 16); c.lineTo(44, 30); c.quadraticCurveTo(28, 52, 8, 46); });
+  k.bone(42, -8, 46, 18, 4);
+  // folded wing
+  k.chain([[40, -8], [10, 5], [-22, -5]], 4.5);
+  k.chain([[-22, -5], [-44, 4]], 3);
+  ctx.restore();
+
+  // neck and skull stay upright whatever the body does
+  const [sx, sy] = toWorld(44, -10);
+  const n = p.neck ?? 1;
+  const [bx, by] = [sx + 8, sy - 44 * n];
+  k.vert(k.path(sx, sy, sx + 24, sy - 18 * n, bx, by, 8, 4.2, 3.4));
+  const R = p.R;
+  const cx = bx + R * 0.45, cy = by - R * 0.45;
+  birdBeak(k, cx, cy, R, p.beak);
+  k.shape(c => c.arc(cx, cy, R, 0, Math.PI * 2));
+  k.hole(cx + R * 0.15, cy - R * 0.05, R * 0.45);
+
+  leg(0);
+}
+
+function drawDolphin(k) {
+  // tail flukes
+  k.shape(c => { c.moveTo(34, 128); c.quadraticCurveTo(20, 108, 6, 104); c.quadraticCurveTo(14, 124, 10, 128); c.quadraticCurveTo(14, 134, 6, 152); c.quadraticCurveTo(20, 148, 34, 128); });
+  const spine = k.path(32, 128, 110, 108, 180, 122, 24, 2.4, 6.5);
+  k.seam(c => spine.forEach(([x, y, r]) => { c.moveTo(x, y); c.lineTo(x - 3, y - r - 7); }), 2.2);
+  k.seam(c => spine.slice(2, 12).forEach(([x, y, r]) => { c.moveTo(x, y); c.lineTo(x - 2, y + r + 6); }), 2);
+  k.ribs(spine.slice(15, 22), 36, 3);
+  k.vert(spine);
+  // flipper: arm bones fanning into fingers
+  k.chain([[172, 140], [166, 160]], 5);
+  for (const [dx, dy] of [[-22, 30], [-14, 36], [-6, 38]]) k.chain([[166, 160], [166 + dx * 0.55, 160 + dy * 0.55], [166 + dx, 160 + dy]], 2.6);
+  // long, thin, slightly upturned beak
+  k.shape(c => { c.moveTo(196, 112); c.quadraticCurveTo(222, 118, 248, 116); c.lineTo(248, 121); c.quadraticCurveTo(222, 128, 196, 132); });
+  k.seam(c => { for (let x = 202; x < 246; x += 5) { c.moveTo(x, 123); c.lineTo(x, 127); } }, 1.2);
+  k.shape(c => { c.moveTo(172, 120); c.quadraticCurveTo(178, 92, 202, 104); c.quadraticCurveTo(212, 116, 204, 132); c.quadraticCurveTo(186, 140, 172, 120); });
+  k.hole(192, 118, 6);
+  k.hole(193, 104, 3);
+}
+
+function drawSeaCow(k) {
+  // forked whale-like tail
+  k.shape(c => { c.moveTo(34, 120); c.quadraticCurveTo(14, 96, 2, 86); c.quadraticCurveTo(12, 112, 14, 122); c.quadraticCurveTo(12, 134, 2, 160); c.quadraticCurveTo(16, 146, 34, 124); });
+  const spine = k.path(30, 122, 110, 86, 172, 108, 22, 3, 8);
+  k.seam(c => spine.forEach(([x, y, r]) => { c.moveTo(x, y); c.lineTo(x - 3, y - r - 7); }), 2.4);
+  k.ribs(spine.slice(9, 21), 58, 6);
+  k.vert(spine);
+  k.chain([[166, 120], [176, 150], [188, 170]], 6);
+  for (const dx of [0, 6, 12]) k.bone(188, 170, 194 + dx, 190 - dx * 0.3, 2.6);
+  // blunt skull with a snout bent down to graze
+  k.ctx.save();
+  k.ctx.translate(176, 104);
+  k.ctx.rotate(0.45);
+  mammalSkull(k, 0, 0, 62, { snout: 0.55 });
+  k.ctx.restore();
+}
+
+function drawSeal(k, p) {
+  const G = 222;
+  const up = p.upright;
+  const hx = 72, hy = up ? 182 : 186;
+  const sx = 160, sy = up ? 140 : 172;
+  const bx = up ? 182 : 186, by = up ? 104 : 150;
+  // hind flippers stretched back
+  k.chain([[hx - 4, hy + 4], [hx - 20, hy + 16]], 5);
+  for (const [dx, dy] of [[-44, -14], [-48, -2], [-48, 10], [-42, 22]]) k.chain([[hx - 20, hy + 16], [hx - 20 + dx * 0.5, hy + 16 + dy * 0.5], [hx - 20 + dx, hy + 16 + dy]], 2.6);
+  const spine = k.path(hx, hy, (hx + sx) / 2 - 10, Math.min(hy, sy) - 24, sx, sy, 15, 4, 5.5);
+  k.ribs(spine.slice(6, 14), up ? 36 : 30, 3.2);
+  k.shape(c => { c.moveTo(hx - 12, hy - 6); c.quadraticCurveTo(hx + 8, hy - 12, hx + 18, hy - 2); c.lineTo(hx + 4, hy + 10); });
+  k.vert(spine);
+  k.vert(k.path(sx, sy, sx + 22, sy - 10, bx, by, 7, 5, 4));
+  mammalSkull(k, bx, by, 46, { snout: 0.48 });
+  // front flipper
+  const elbow = [sx + 10, sy + (G - sy) * 0.4], wrist = [sx + 18, G - 10];
+  k.chain([[sx - 2, sy + 6], elbow, wrist], 6);
+  for (const dx of [8, 16, 24, 32]) k.chain([wrist, [wrist[0] + dx * 0.5, G - 4], [wrist[0] + dx, G - 1]], 2.6);
+}
+
+function drawFrog(k) {
+  // seen from above, legs folded under it
+  const legs = () => {
+    k.chain([[116, 202], [70, 178], [86, 232], [38, 244]], 5);
+    for (const [dx, dy] of [[-20, -10], [-24, 0], [-20, 9]]) k.bone(38, 244, 38 + dx, 244 + dy, 2.2);
+    k.chain([[104, 96], [72, 112], [64, 146]], 4.5);
+    for (const [dx, dy] of [[-12, 12], [-4, 16], [4, 14]]) k.bone(64, 146, 64 + dx, 146 + dy, 2.2);
+    k.bone(98, 150, 116, 204, 5); // hip bone
+  };
+  legs();
+  k.mirror(legs);
+  k.bone(128, 150, 128, 206, 5); // tail rod
+  k.bone(96, 150, 160, 150, 5);
+  for (let i = 0; i < 7; i++) {
+    const y = 96 + i * 8, w = 24 - i * 1.5;
+    k.bone(128 - w, y, 128 + w, y, 2.6);
+  }
+  k.vert(k.path(128, 92, 128, 120, 128, 146, 8, 5, 4.5));
+  k.shape(c => { c.moveTo(78, 86); c.quadraticCurveTo(82, 30, 128, 28); c.quadraticCurveTo(174, 30, 178, 86); c.quadraticCurveTo(128, 98, 78, 86); });
+  k.hole(106, 60, 16, 19);
+  k.hole(150, 60, 16, 19);
+}
+
+function drawTortoise(k) {
+  const G = 222;
+  k.faint(() => { k.chain([[100, 170], [90, 198], [96, G]], 7); k.chain([[160, 170], [172, 198], [168, G]], 7); });
+  k.vert(k.path(40, 178, 34, 184, 26, 194, 4, 3.5, 2));
+  // the shell is bone too: ribs and spine fused into plates
+  k.shape(c => { c.moveTo(38, 180); c.quadraticCurveTo(46, 62, 124, 58); c.quadraticCurveTo(204, 62, 212, 180); c.lineTo(38, 180); }, 3);
+  k.seam(c => {
+    c.moveTo(56, 176); c.quadraticCurveTo(64, 96, 125, 92); c.quadraticCurveTo(188, 96, 196, 176);
+    for (const x of [74, 104, 146, 176]) { const top = 62 + Math.abs(x - 125) * 0.45; c.moveTo(x, top + 8); c.lineTo(x + (x - 125) * 0.12, 176); }
+    for (const x of [100, 150]) { c.moveTo(x, 64); c.lineTo(x, 92); }
+  }, 2);
+  k.vert(k.path(200, 150, 228, 140, 222, 108, 7, 5, 4));
+  // small beaked skull
+  k.shape(c => { c.moveTo(212, 108); c.quadraticCurveTo(220, 84, 238, 92); c.quadraticCurveTo(252, 100, 248, 112); c.lineTo(222, 118); });
+  k.hole(232, 99, 5);
+  k.chain([[76, 172], [66, 198], [72, G]], 7.5);
+  k.chain([[186, 172], [198, 198], [192, G]], 7.5);
+}
+
+function drawButterfly(k) {
+  // an insect has no bones, just a dried husk: the veins of its wings
+  const { ctx } = k;
+  const wing = () => {
+    const fore = [[118, 96], [70, 30], [26, 42], [24, 84], [52, 112], [118, 118]];
+    const hind = [[118, 122], [56, 124], [40, 168], [60, 206], [96, 214], [120, 160]];
+    for (const pts of [fore, hind]) {
+      ctx.beginPath();
+      ctx.moveTo(...pts[0]);
+      for (let i = 1; i < pts.length; i++) ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + (pts[i + 1] ?? pts[0])[0]) / 2, (pts[i][1] + (pts[i + 1] ?? pts[0])[1]) / 2);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(242, 239, 232, 0.28)'; ctx.fill();
+      ctx.strokeStyle = BONE_LINE; ctx.lineWidth = 5; ctx.stroke();
+      ctx.strokeStyle = BONE; ctx.lineWidth = 2.5; ctx.stroke();
+    }
+    for (const [x, y] of [[64, 36], [36, 50], [28, 78], [48, 104], [84, 112]]) k.curve(118, 104, (118 + x) / 2, (104 + y) / 2 + 6, x, y, 1.8);
+    for (const [x, y] of [[56, 132], [46, 168], [62, 198], [94, 206]]) k.curve(118, 128, (118 + x) / 2, (128 + y) / 2 - 4, x, y, 1.8);
+    k.curve(124, 62, 110, 30, 96, 18, 1.6);
+    k.hole(96, 18, 4.5);
+  };
+  wing();
+  k.mirror(wing);
+  k.vert(k.path(128, 66, 128, 120, 128, 176, 10, 6, 3));
+}
+
+const DRAW = { quad: drawQuad, bird: drawBird, dolphin: drawDolphin, seacow: drawSeaCow, seal: drawSeal, frog: drawFrog, tortoise: drawTortoise, butterfly: drawButterfly };
+
+function skeletonTexture(sk) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const k = boneKit(c.getContext('2d'));
+  DRAW[sk.type](k, sk);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
 const blocks = ANIMALS.map(data => {
   const group = new THREE.Group();
 
@@ -173,8 +1149,8 @@ const blocks = ANIMALS.map(data => {
   back.castShadow = true;
 
   // a sprite always faces the camera, so the art stays upright while the glass box tumbles around it
-  const map = data.img ? loader.load(data.img, t => { t.colorSpace = THREE.SRGBColorSpace; }) : emojiTexture(data.emoji);
-  const art = new THREE.Sprite(new THREE.SpriteMaterial({ map, alphaTest: 0.1 }));
+  const map = skeletonTexture(SKELETONS[data.name]);
+  const art = new THREE.Sprite(new THREE.SpriteMaterial({ map, alphaTest: 0.1, toneMapped: false })); // keep the art's true colors
   art.scale.setScalar(S * 0.72);
   art.renderOrder = 1;
 
@@ -185,12 +1161,17 @@ const blocks = ANIMALS.map(data => {
   const edges = new THREE.LineSegments(edgeGeo, edgeMat);
   edges.renderOrder = 2;
 
-  group.add(back, art, front, edges);
+  // the visible parts sit in their own group so they can tremble without moving the block itself
+  const body = new THREE.Group();
+  body.add(back, art, front, edges);
+  group.add(body);
   group.visible = false;
   scene.add(group);
 
   const block = {
-    data, group, front, edgeMat,
+    data, group, body, front, edgeMat, art,
+    fear: 0,        // 0 = calm, 1 = trembling (eases in when caught, out when let go)
+    shakeSeed: Math.random() * 100,
     active: false,
     state: 'wait',   // wait -> roll -> settle -> wait ...
     timer: 0,
@@ -198,6 +1179,8 @@ const blocks = ANIMALS.map(data => {
     heading: new THREE.Vector3(),
     dest: new THREE.Vector3(),
     roll: null,
+    lastPos: new THREE.Vector3(), // for its speed, which drags the grass along
+    vel: new THREE.Vector3(),
   };
   front.userData.block = block;
   return block;
@@ -274,10 +1257,29 @@ function rest(b, wait) {
   b.timer = wait;
 }
 
+// a caught block shivers with fear: small, fast, uneven shakes and tilts
+const TREMBLE_SHIFT = 0.025; // meters
+const TREMBLE_TILT = 0.045;  // radians
+function tremble(b, caught, dt) {
+  b.fear += ((caught ? 1 : 0) - b.fear) * Math.min(1, dt * (caught ? 8 : 4));
+  if (b.fear < 0.001) {
+    b.body.position.set(0, 0, 0);
+    b.body.rotation.set(0, 0, 0);
+    return;
+  }
+  // a few fast sine waves at odd frequencies so the shaking never looks like a regular back-and-forth
+  const t = performance.now() / 1000 + b.shakeSeed;
+  const n = (a, c, d) => (Math.sin(t * a) + Math.sin(t * c + 1.7) * 0.6 + Math.sin(t * d + 4.1) * 0.4) / 2;
+  const f = b.fear;
+  b.body.position.set(n(53, 71, 97) * TREMBLE_SHIFT * f, Math.abs(n(61, 83, 109)) * TREMBLE_SHIFT * 0.4 * f, n(59, 79, 103) * TREMBLE_SHIFT * f);
+  b.body.rotation.set(n(67, 89, 113) * TREMBLE_TILT * f, n(43, 73, 101) * TREMBLE_TILT * 0.5 * f, n(47, 77, 107) * TREMBLE_TILT * f);
+}
+
 function updateBlock(b, dt) {
   const stopped = b === hovered || b === cardBlock;
   b.edgeMat.color.copy(stopped ? ACCENT : EDGE);
   b.edgeMat.opacity = stopped ? 1 : 0.55;
+  tremble(b, stopped, dt);
 
   if (b.state === 'wait') {
     if (stopped) return;
@@ -340,6 +1342,8 @@ function spawn(b, onScreen) {
 
   b.heading.copy(target).sub(pos).setY(0).normalize();
   b.group.position.copy(pos);
+  b.lastPos.copy(pos);
+  b.vel.set(0, 0, 0);
   b.group.quaternion.setFromAxisAngle(UP, Math.atan2(-b.heading.z, b.heading.x));
   b.group.visible = true;
   b.active = true;
@@ -384,14 +1388,25 @@ document.documentElement.addEventListener('mouseleave', () => { mouse.on = false
 // where the cursor points on the floor, at block-center height; blocks flee from it
 const blockCenterPlane = new THREE.Plane(UP, -S / 2);
 let cursorFloor = null;
+// where the cursor touches the ground; it brushes the grass aside
+const cursorGround = { on: false, pos: new THREE.Vector3(), last: new THREE.Vector3(), vel: new THREE.Vector3(), seen: false };
 
 function updateHover(dt) {
   cursorFloor = null;
-  if (mouse.on) {
+  cursorGround.on = false;
+  const looking = mouse.on && detail.hidden; // the field ignores the cursor while the detail view is open
+  if (looking) {
     raycaster.setFromCamera(mouse.ndc, camera);
     cursorFloor = raycaster.ray.intersectPlane(blockCenterPlane, new THREE.Vector3());
+    cursorGround.on = !!raycaster.ray.intersectPlane(floorPlane, cursorGround.pos);
   }
-  const hit = mouse.on ? blockAt(mouse.ndc) : null;
+  if (cursorGround.on) {
+    if (cursorGround.seen) cursorGround.vel.subVectors(cursorGround.pos, cursorGround.last).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 8);
+    else cursorGround.vel.set(0, 0, 0);
+    cursorGround.last.copy(cursorGround.pos);
+  }
+  cursorGround.seen = cursorGround.on;
+  const hit = looking ? blockAt(mouse.ndc) : null;
   if (hit) {
     hovered = hit;
     hoverGrace = 0.4;
@@ -405,9 +1420,8 @@ function updateHover(dt) {
       tip.dataset.name = hit.data.name;
       document.getElementById('tip-name').textContent = hit.data.name;
       document.getElementById('tip-species').textContent = hit.data.species;
-      document.getElementById('tip-extinct').textContent = hit.data.extinct;
-      document.getElementById('tip-seen').textContent = hit.data.lastSeen;
-      document.getElementById('tip-cause').textContent = hit.data.cause;
+      const id = QA.idOf(hit.data.name);
+      for (const { key } of QA.QUESTIONS) document.getElementById('tip-' + key).textContent = Found.has(id, key) ? QA.ANIMALS[id][key] : '?';
     }
     // sit below-right of the cursor, flipping to the other side near the screen edges
     const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -424,8 +1438,11 @@ renderer.domElement.addEventListener('pointerdown', e => {
   if (!b) return;
   cardBlock = b;
   document.getElementById('card-name').textContent = b.data.name;
-  document.getElementById('card-year').textContent = 'Extinct ' + b.data.extinct;
-  document.getElementById('card-fact').textContent = b.data.fact;
+  const prog = QA.progress(QA.idOf(b.data.name));
+  document.getElementById('card-year').textContent = `Answers found: ${prog.n} / ${prog.total}`;
+  document.getElementById('card-fact').textContent = prog.done
+    ? 'You found every answer. It is alive again! 🎉'
+    : 'When did it go extinct? When was it last seen? What killed it? Where did it live? Find the answers to bring it back.';
   document.getElementById('card-link').href = b.data.name.split(' (')[0].toLowerCase().replace(/[^a-z]/g, '') + '.html';
   card.hidden = false;
 });
@@ -434,35 +1451,382 @@ card.querySelector('.close').onclick = () => {
   cardBlock = null;
 };
 
+// ---------- animal detail ----------
+// "Read more" opens the animal over the darkened field: its name, its glass box, and what we know about it.
+const detail = document.getElementById('detail');
+const menu = document.getElementById('menu');
+const detailCanvas = document.getElementById('detail-canvas');
+const detailRenderer = new THREE.WebGLRenderer({ canvas: detailCanvas, antialias: true, alpha: true });
+detailRenderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+detailRenderer.outputColorSpace = THREE.SRGBColorSpace;
+detailRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+const detailScene = new THREE.Scene();
+detailScene.add(new THREE.HemisphereLight(0xffffff, 0x333333, 1.3));
+const detailSun = new THREE.DirectionalLight(0xffffff, 2.2);
+detailSun.position.set(3, 5, 4);
+detailScene.add(detailSun);
+const detailCam = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
+detailCam.position.set(0, 0.75, 2.9);
+detailCam.lookAt(0, 0, 0);
+const detailBox = new THREE.Group();
+const detailArt = new THREE.Sprite(new THREE.SpriteMaterial({ alphaTest: 0.1, toneMapped: false }));
+detailArt.scale.setScalar(S * 0.72);
+detailArt.renderOrder = 1;
+const detailBack = new THREE.Mesh(boxGeo, backMat);
+const detailFront = new THREE.Mesh(boxGeo, frontMat);
+detailFront.renderOrder = 2;
+const detailEdges = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
+detailEdges.renderOrder = 2;
+detailBox.add(detailBack, detailArt, detailFront, detailEdges);
+detailScene.add(detailBox);
+
+function sizeDetail() {
+  const w = detailCanvas.clientWidth;
+  if (w) detailRenderer.setSize(w, w, false);
+}
+
+function openDetail(b) {
+  const d = b.data;
+  document.getElementById('detail-name').textContent = d.name;
+  document.getElementById('detail-species').textContent = d.species;
+  const id = QA.idOf(d.name), prog = QA.progress(id);
+  document.getElementById('detail-qa').innerHTML = QA.listHTML(id, QA.freshAnswers(id));
+  document.getElementById('detail-quest').textContent = `Answers found: ${prog.n} / ${prog.total} · find them all to bring it back to life`;
+  const bar = document.getElementById('detail-bar');
+  bar.style.width = '0';
+  requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = (prog.n / prog.total * 100) + '%'; }));
+  const alive = document.getElementById('detail-alive');
+  alive.hidden = !prog.done;
+  alive.innerHTML = `🎉 You found every answer. <b>The ${QA.ANIMALS[id].name} is alive again!</b>`;
+  detail.classList.toggle('alive', prog.done); // in full color once it's back
+  document.getElementById('menu-animal').textContent = d.name.split(' (')[0];
+  detailArt.material.map = b.art.material.map;
+  detailArt.material.needsUpdate = true;
+  detailBox.rotation.set(0, -0.6, 0);
+  card.hidden = true;
+  tip.hidden = true;
+  menu.hidden = true;
+  detail.hidden = false;
+  detail.scrollTop = 0;
+  document.body.classList.add('detail-open');
+  document.body.style.cursor = '';
+  sizeDetail();
+  document.getElementById('journey').focus({ preventScroll: true });
+}
+
+function closeDetail() {
+  detail.hidden = true;
+  menu.hidden = true;
+  document.body.classList.remove('detail-open');
+  cardBlock = null; // the block is free to roll away again
+}
+
+function updateDetail(dt, t) {
+  if (detail.hidden) return;
+  detailBox.rotation.y += dt * 0.45;
+  detailBox.rotation.x = -0.12 + Math.sin(t * 0.8) * 0.05;
+  detailBox.position.y = Math.sin(t * 1.3) * 0.035;
+  detailRenderer.render(detailScene, detailCam);
+}
+
+document.getElementById('card-link').addEventListener('click', e => {
+  if (!cardBlock) return;
+  e.preventDefault();
+  openDetail(cardBlock);
+});
+document.getElementById('detail-back').addEventListener('click', closeDetail);
+// a snapshot of the 3D field, without the blocks, for the Grassland card
+function grassSnapshot() {
+  const shown = blocks.filter(b => b.group.visible);
+  for (const b of shown) b.group.visible = false;
+  renderer.render(scene, camera);
+  const url = renderer.domElement.toDataURL('image/jpeg', 0.85); // read right after drawing, before the frame is cleared
+  for (const b of shown) b.group.visible = true;
+  return url;
+}
+
+document.getElementById('journey').addEventListener('click', () => {
+  menu.querySelector('.loc-art.grass').style.backgroundImage = `url(${grassSnapshot()})`;
+  menu.hidden = false;
+  menu.querySelector('.loc').focus();
+});
+menu.querySelector('.menu-close').addEventListener('click', () => { menu.hidden = true; });
+menu.addEventListener('click', e => { if (e.target === menu) menu.hidden = true; });
+for (const btn of menu.querySelectorAll('.loc')) {
+  btn.addEventListener('click', () => {
+    location.href = btn.dataset.loc === 'grassland' ? 'grassland.html' : 'waterland.html';
+  });
+}
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || detail.hidden) return;
+  if (!menu.hidden) menu.hidden = true;
+  else closeDetail();
+});
+
 // ---------- start ----------
 const pool = [...blocks].sort(() => Math.random() - 0.5);
-for (let i = 0; i < 10; i++) {
-  const b = pool.shift();
-  if (!spawn(b, true)) pool.push(b);
+let started = false;   // no blocks until the player presses Start at the end of the story
+let spawnTimer = 0;
+
+// ---------- wind-blown petals ----------
+// Loose petals drift across the field on the wind, tumbling as they go.
+const PETAL_COUNT = lowPower ? 160 : 320;
+const WIND = new THREE.Vector3(1.15, 0, 0.35); // meters per second, same direction the grass leans
+const petalShape = new THREE.Shape();
+petalShape.moveTo(0, -0.05);
+petalShape.quadraticCurveTo(0.045, -0.01, 0, 0.06);
+petalShape.quadraticCurveTo(-0.045, -0.01, 0, -0.05);
+const petalMesh = new THREE.InstancedMesh(
+  new THREE.ShapeGeometry(petalShape, 6),
+  new THREE.MeshStandardMaterial({ color: 0xe8e6e0, side: THREE.DoubleSide, roughness: 0.7 }),
+  PETAL_COUNT);
+petalMesh.castShadow = true;
+petalMesh.frustumCulled = false;
+scene.add(petalMesh);
+const petalM = new THREE.Matrix4(), petalQ = new THREE.Quaternion(), petalE = new THREE.Euler();
+const petalP = new THREE.Vector3(), petalS = new THREE.Vector3();
+
+// start a petal upwind (off the left edge), or anywhere when filling the field at load
+function resetPetal(p, anywhere) {
+  p.x = anywhere ? minX + Math.random() * FIELD_W : minX - rand(0, 4);
+  p.z = minZ + Math.random() * FIELD_D;
+  p.y = anywhere ? rand(0.05, 3) : rand(0.3, 3.2);
+  p.seed = Math.random() * 100;
+  p.speed = rand(0.6, 1.3);
+  p.spin = new THREE.Vector3(rand(-3, 3), rand(-2, 2), rand(-3, 3));
+  p.rot = new THREE.Vector3(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+  p.size = rand(2.2, 3.6); // big enough to see from the camera
+  return p;
 }
-let spawnTimer = 1;
+const petals = Array.from({ length: PETAL_COUNT }, () => resetPetal({}, true));
+
+function updatePetals(dt, t) {
+  petals.forEach((p, i) => {
+    // gusts roll across the field from the left, like the ones bending the grass
+    const gust = Math.pow(0.5 + 0.5 * Math.sin(t * 0.7 - p.x * 0.22 + p.z * 0.08), 2);
+    const flutter = Math.sin(t * 3.1 + p.seed) * 0.6 + Math.sin(t * 5.3 + p.seed * 2) * 0.3;
+    const grounded = p.y <= 0.04;
+    if (!(grounded && gust < 0.55)) { // a petal lying in the grass waits for a strong gust to lift it
+      p.x += WIND.x * p.speed * (0.35 + gust) * dt;
+      p.z += (WIND.z * p.speed + flutter * 0.25) * dt;
+      p.y = Math.max(0.03, p.y + ((grounded ? 0.9 : 0) + flutter * 0.35 + gust * 0.25 - 0.32) * dt);
+      p.rot.addScaledVector(p.spin, dt * (0.4 + gust));
+    }
+    if (p.x > minX + FIELD_W + 2 || p.z > minZ + FIELD_D + 2 || p.z < minZ - 2) resetPetal(p, false);
+    petalQ.setFromEuler(petalE.set(p.rot.x, p.rot.y, p.rot.z));
+    petalM.compose(petalP.set(p.x, p.y, p.z), petalQ, petalS.setScalar(p.size));
+    petalMesh.setMatrixAt(i, petalM);
+  });
+  petalMesh.instanceMatrix.needsUpdate = true;
+}
+
+// ---------- story ----------
+// Each part is carved into the field. A click lets the grass grow back over it, then carves the next.
+const STORY = [
+  ['Once, this land trembled beneath footsteps unlike any heard today.'],
+  ['Great herds crossed the plains.', 'Wings cast shadows over the forests.', 'Every creature had a place.', 'Every life left a mark.'],
+  ['Then, one by one, they disappeared.'],
+  ['Their calls fell silent.', 'Their trails disappeared.', 'The world they left behind slowly faded into dust.'],
+  ['Nothing remains but the memory of what once was.'],
+  ['But beneath the broken earth, a single seed is waiting.'],
+  ['And you found it.'],
+  [{ t: 'MISSION', size: 0.6 }, 'You cannot undo the past.', 'But you can revive a forgotten world and those lost in time.'],
+];
+const MISSION = STORY.length - 1;
+const CARVE_IN = 2.2;   // seconds to carve a part in
+const GROW_BACK = 0.9;  // seconds for the grass to cover it again
+
+const intro = document.getElementById('intro');
+const introText = document.getElementById('intro-text');
+const introHint = document.getElementById('intro-hint');
+const startBtn = document.getElementById('intro-start');
+
+const textCanvas = document.createElement('canvas');
+const tctx = textCanvas.getContext('2d');
+const textTex = new THREE.CanvasTexture(textCanvas);
+textTex.generateMipmaps = false;
+textTex.minFilter = textTex.magFilter = THREE.LinearFilter;
+grassUniforms.uText.value = textTex;
+
+// draws the lines into the mask, centered on the screen; returns the bottom of the text in CSS pixels
+function drawCarving(lines) {
+  const k = Math.min(1, 2048 / innerWidth);
+  const W = textCanvas.width = Math.round(innerWidth * k);
+  const H = textCanvas.height = Math.round(innerHeight * k);
+  const base = Math.min(H * 0.085, W * 0.052);
+  const font = fs => `700 ${fs}px Georgia, "Times New Roman", serif`;
+  // wrap long lines
+  const rows = [];
+  for (const line of lines) {
+    const { t, size = 1 } = typeof line === 'string' ? { t: line } : line;
+    const fs = base * size;
+    tctx.font = font(fs);
+    let row = '';
+    for (const word of t.split(' ')) {
+      const test = row ? row + ' ' + word : word;
+      if (row && tctx.measureText(test).width > W * 0.78) { rows.push({ t: row, fs }); row = word; }
+      else row = test;
+    }
+    rows.push({ t: row, fs });
+  }
+  const total = rows.reduce((h, r) => h + r.fs * 1.3, 0);
+
+  tctx.filter = 'none';
+  tctx.globalCompositeOperation = 'source-over';
+  tctx.fillStyle = '#000';
+  tctx.fillRect(0, 0, W, H);
+  tctx.textAlign = 'center';
+  tctx.textBaseline = 'middle';
+  tctx.globalCompositeOperation = 'lighter';
+  const pass = (color, blur, stroke) => {
+    tctx.filter = blur > 0 ? `blur(${blur}px)` : 'none';
+    tctx.fillStyle = tctx.strokeStyle = color;
+    let y = H / 2 - total / 2;
+    for (const r of rows) {
+      y += r.fs * 0.65;
+      tctx.font = font(r.fs);
+      if (stroke) { tctx.lineWidth = r.fs * stroke; tctx.strokeText(r.t, W / 2, y); }
+      tctx.fillText(r.t, W / 2, y);
+      y += r.fs * 0.65;
+    }
+  };
+  pass('#00ff00', base * 0.05, 0.1);         // where the grass is cleared, a little wider than the letters
+  pass('#ff0000', Math.max(1, base * 0.025)); // the letters themselves
+  tctx.filter = 'none';
+  tctx.globalCompositeOperation = 'source-over';
+  textTex.needsUpdate = true;
+  grassUniforms.uTextTexel.value.set(1 / W, 1 / H);
+  return (H / 2 + total / 2) / k;
+}
+
+let slide = 0;
+let carving = 'in';   // 'in' (carving), 'shown', 'out' (growing back), 'gone'
+let afterGrow = null; // what to do once the grass has covered the old text
+
+function layoutSlide() {
+  const bottom = drawCarving(STORY[slide]);
+  startBtn.style.top = bottom + 28 + 'px';
+}
+
+function carveSlide(i) {
+  slide = i;
+  introText.textContent = STORY[i].map(l => (typeof l === 'string' ? l : l.t)).join(' ');
+  layoutSlide();
+  grassUniforms.uReveal.value = 0;
+  grassUniforms.uFade.value = 1;
+  carving = 'in';
+  if (i === MISSION) {
+    introHint.hidden = true;
+    intro.style.cursor = 'default';
+  }
+}
+
+function growBack(then) {
+  carving = 'out';
+  afterGrow = then;
+}
+
+function updateCarving(dt) {
+  const u = grassUniforms;
+  if (carving === 'in') {
+    u.uReveal.value = Math.min(1, u.uReveal.value + dt / CARVE_IN);
+    if (u.uReveal.value >= 1) carving = 'shown';
+    if (slide === MISSION && u.uReveal.value > 0.6 && startBtn.hidden) {
+      startBtn.hidden = false;
+      requestAnimationFrame(() => startBtn.classList.add('show'));
+    }
+  } else if (carving === 'out') {
+    u.uFade.value = Math.max(0, u.uFade.value - dt / GROW_BACK);
+    if (u.uFade.value <= 0) {
+      carving = 'gone';
+      const then = afterGrow;
+      afterGrow = null;
+      if (then) then();
+    }
+  }
+}
+
+function nextSlide() {
+  if (started || slide >= MISSION || carving === 'out') return;
+  growBack(() => carveSlide(slide + 1));
+}
+intro.addEventListener('click', nextSlide);
+addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') nextSlide(); });
+startBtn.addEventListener('click', e => { e.stopPropagation(); startRevival(); });
+// skip the story and start right away (stopPropagation so the click doesn't also advance the story)
+document.getElementById('intro-skip').addEventListener('click', e => { e.stopPropagation(); startRevival(); });
+if (location.hash === '#field') {
+  // coming back from another location: skip the story and go straight to the field
+  started = true;
+  intro.hidden = true;
+  carving = 'gone';
+  spawnTimer = 0.3;
+} else {
+  carveSlide(0);
+}
+
+function startRevival() {
+  if (started) return;
+  started = true;
+  intro.classList.add('gone');
+  setTimeout(() => { intro.hidden = true; }, 1700);
+  growBack(null); // the last words sink back into the grass
+  spawnTimer = 1.2; // and the first species rolls in
+}
+
+// everything pressing on the grass this frame: each block where it stands, and the cursor
+function grassPushers() {
+  const list = active().map(b => ({
+    x: b.group.position.x, z: b.group.position.z, r: 0.5 * S,
+    strength: 120, vx: b.vel.x, vz: b.vel.z, drag: 2,
+  }));
+  if (cursorGround.on) {
+    list.push({ x: cursorGround.pos.x, z: cursorGround.pos.z, r: 0.6, strength: 30, vx: cursorGround.vel.x, vz: cursorGround.vel.z, drag: 3 });
+  }
+  return list;
+}
 
 const clock = new THREE.Clock();
+let grassTime = 0;
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 1 / 30);
+  grassUniforms.uTime.value += dt;
+  updatePetals(dt, grassUniforms.uTime.value);
+  updateCarving(dt);
   updateHover(dt);
   for (const b of active()) {
     updateBlock(b, dt);
+    b.vel.subVectors(b.group.position, b.lastPos).divideScalar(Math.max(dt, 1e-3));
+    b.lastPos.copy(b.group.position);
     despawnIfGone(b);
   }
-  spawnTimer -= dt;
-  if (spawnTimer <= 0 && active().length < MAX_ON_SCREEN && pool.length) {
+
+  // the grass springs run on a fixed time step so they behave the same at any frame rate
+  grassTime += dt;
+  const pushers = grassPushers();
+  while (grassTime >= GRASS_STEP) {
+    stepGrass(GRASS_STEP, pushers);
+    grassTime -= GRASS_STEP;
+  }
+  // the grassland is dead for good: no dying under the cursor, no growing back
+  uploadGrass();
+
+  if (started) spawnTimer -= dt;
+  if (started && spawnTimer <= 0 && active().length < MAX_ON_SCREEN && pool.length) {
     const b = pool.shift();
     if (!spawn(b, false)) pool.push(b);
     spawnTimer = rand(0.5, 1.4);
   }
   renderer.render(scene, camera);
+  updateDetail(dt, grassUniforms.uTime.value);
 });
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  if (!started) layoutSlide(); // keep the carved words centered
+  if (!detail.hidden) sizeDetail();
 });
 </script>
 </body>

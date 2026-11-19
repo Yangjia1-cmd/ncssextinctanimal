@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grassland | Extinct Blocks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #3a3a3a; color: #f2efe8; font-family: Georgia, serif; }
+  /* drained of color, same as the field on index.html */
+  :root { --world-filter: grayscale(1) contrast(1.08); }
+  canvas { display: block; touch-action: none; filter: var(--world-filter); }
+  .back { position: fixed; top: 16px; left: 16px; padding: 8px 12px; font: 600 13px ui-monospace, Menlo, Consolas, monospace;
+    color: #f2efe8; text-decoration: none; background: rgba(20, 20, 20, 0.6); border: 1.5px solid #f2efe8; border-radius: 6px; }
+  .back:hover { background: #f2efe8; color: #111; }
+  .label { position: fixed; top: 16px; right: 20px; text-align: right; pointer-events: none; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8); }
+  .label h1 { margin: 0; font-size: 30px; }
+  .label p { margin: 2px 0 0; font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #cfcfcf; }
+  .hint { position: fixed; left: 0; right: 0; bottom: 24px; text-align: center; pointer-events: none; color: #e6e6e6;
+    font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.2em; text-transform: uppercase;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9); animation: hint 2.4s ease-in-out infinite; }
+  @keyframes hint { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.8; } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<a class="back" href="index.html#field">← Back to the field</a>
+<div class="label"><h1>Grassland</h1><p>Open plains and meadows</p></div>
+<div class="hint">🏹 click an arrow</div>
+<script src="found.js"></script>
+<script src="questions.js"></script>
+<script src="worldui.js"></script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// The same field as index.html (same camera, light, grass, flowers and petals), with nothing on it.
+
+// ---------- scene ----------
+const lowPower = matchMedia('(pointer: coarse)').matches || innerWidth < 800;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#3a3a3a');
+
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 15, 10);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x3a5a20, 1.0));
+const sun = new THREE.DirectionalLight(0xfff3e0, 2.4);
+sun.position.set(8, 14, 3);
+sun.target.position.set(0, 0, -2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(lowPower ? 2048 : 4096, lowPower ? 2048 : 4096);
+Object.assign(sun.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 50 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ color: '#5b4129', roughness: 1 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ---------- grass ----------
+const FIELD_W = 48;      // meters, left to right
+const FIELD_D = 26;      // meters, far to near
+const FIELD_CZ = -2;     // center of the field
+const SIM_NX = 208;      // resolution of the grass spring simulation (~23 cm cells)
+const SIM_NZ = 112;
+const BLADE_COUNT = lowPower ? 160000 : 500000;
+const GRASS_STEP = 1 / 120; // fixed physics time step
+
+// grass springs: a = F - K*bend - C*velocity (underdamped, so it wobbles back into place)
+const SPRING_K = 70;
+const SPRING_C = 5;
+const MAX_BEND = 1.45;   // radians, about flat
+
+function hash2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
+function noise2(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+const cells = SIM_NX * SIM_NZ;
+const cellW = FIELD_W / SIM_NX, cellD = FIELD_D / SIM_NZ;
+const minX = -FIELD_W / 2, minZ = FIELD_CZ - FIELD_D / 2;
+const bendX = new Float32Array(cells), bendZ = new Float32Array(cells);
+const velX = new Float32Array(cells), velZ = new Float32Array(cells);
+const forceX = new Float32Array(cells), forceZ = new Float32Array(cells);
+const simData = new Uint16Array(cells * 4);
+const simTex = new THREE.DataTexture(simData, SIM_NX, SIM_NZ, THREE.RGBAFormat, THREE.HalfFloatType);
+simTex.magFilter = simTex.minFilter = THREE.LinearFilter;
+
+// the field is dead and wilted, exactly like the one at the start of the game
+const DEAD = THREE.DataUtils.toHalfFloat(1);
+
+function stepGrass(dt, pushers) {
+  forceX.fill(0);
+  forceZ.fill(0);
+  for (const p of pushers) {
+    const reach = p.r * 1.8;
+    const i0 = Math.max(0, Math.floor((p.x - reach - minX) / cellW));
+    const i1 = Math.min(SIM_NX - 1, Math.floor((p.x + reach - minX) / cellW));
+    const j0 = Math.max(0, Math.floor((p.z - reach - minZ) / cellD));
+    const j1 = Math.min(SIM_NZ - 1, Math.floor((p.z + reach - minZ) / cellD));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = minX + (i + 0.5) * cellW - p.x;
+        const dz = minZ + (j + 0.5) * cellD - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d > reach) continue;
+        const f = 1 - d / reach;
+        const w = f * f * (3 - 2 * f);
+        const inv = d > 1e-4 ? 1 / d : 0;
+        const k = j * SIM_NX + i;
+        forceX[k] += p.strength * w * dx * inv + p.vx * w * p.drag;
+        forceZ[k] += p.strength * w * dz * inv + p.vz * w * p.drag;
+      }
+    }
+  }
+  for (let k = 0; k < cells; k++) {
+    velX[k] += (forceX[k] - SPRING_K * bendX[k] - SPRING_C * velX[k]) * dt;
+    velZ[k] += (forceZ[k] - SPRING_K * bendZ[k] - SPRING_C * velZ[k]) * dt;
+    bendX[k] += velX[k] * dt;
+    bendZ[k] += velZ[k] * dt;
+    const b = Math.hypot(bendX[k], bendZ[k]);
+    if (b > MAX_BEND) {
+      const s = MAX_BEND / b;
+      bendX[k] *= s; bendZ[k] *= s;
+      velX[k] *= 0.5; velZ[k] *= 0.5;
+    }
+  }
+}
+
+function uploadGrass() {
+  const toHalf = THREE.DataUtils.toHalfFloat;
+  for (let k = 0; k < cells; k++) {
+    simData[k * 4] = toHalf(bendX[k]);
+    simData[k * 4 + 1] = toHalf(bendZ[k]);
+    simData[k * 4 + 2] = DEAD;
+  }
+  simTex.needsUpdate = true;
+}
+uploadGrass();
+
+const grassUniforms = {
+  uSim: { value: simTex },
+  uFieldMin: { value: new THREE.Vector2(minX, minZ) },
+  uFieldSize: { value: new THREE.Vector2(FIELD_W, FIELD_D) },
+  uTime: { value: 0 },
+};
+
+// the soil is gray where the grass has died
+ground.material.onBeforeCompile = shader => {
+  Object.assign(shader.uniforms, grassUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vGroundXZ;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundXZ = (modelMatrix * vec4(position, 1.0)).xz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform sampler2D uSim;\nuniform vec2 uFieldMin;\nuniform vec2 uFieldSize;\nvarying vec2 vGroundXZ;')
+    .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+      vec2 guv = (vGroundXZ - uFieldMin) / uFieldSize;
+      float dead = all(greaterThan(guv, vec2(0.0))) && all(lessThan(guv, vec2(1.0))) ? texture2D(uSim, guv).z : 0.0;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), dead);`);
+};
+
+const BEND_DECLS = /* glsl */`
+  uniform sampler2D uSim;
+  uniform vec2 uFieldMin;
+  uniform vec2 uFieldSize;
+  uniform float uTime;
+  attribute vec3 aOffset;   // root of the blade on the ground
+  attribute float aYaw;     // which way the flat side faces
+  attribute float aHeight;
+  attribute float aWidth;
+  attribute vec2 aLean;     // natural resting lean
+  attribute float aTint;
+  varying vec3 vGrass;
+`;
+
+// Bends each blade along a circular arc so it keeps its length. Total bend = resting lean + spring sim + wind.
+const BEND_BODY = flower => /* glsl */`
+  vec4 sim = texture2D(uSim, (aOffset.xz - uFieldMin) / uFieldSize);
+  vec2 push = sim.xy;
+  float dead = clamp(sim.z, 0.0, 1.0);
+  float gust = sin(uTime * 0.7 - aOffset.x * 0.22 + aOffset.z * 0.08) * 0.5 + 0.5;
+  gust = gust * gust * (0.6 + 0.4 * sin(uTime * 2.3 - aOffset.x * 0.9 + aOffset.z * 0.6));
+  vec2 wind = vec2(0.95, 0.3) * (0.06 + 0.22 * gust);
+  vec2 B = aLean * (1.0 + 2.0 * dead) + push + wind;
+  float H = aHeight * (1.0 - 0.25 * dead);
+  float bl = length(B);
+  vec3 bendDir = bl > 1e-4 ? vec3(B.x, 0.0, B.y) / bl : vec3(1.0, 0.0, 0.0);
+  float b = clamp(bl, 1e-3, 1.5);
+  float s = position.y;
+  float bs = b * s;
+  vec3 side = vec3(cos(aYaw), 0.0, -sin(aYaw));
+  vec3 gPos = aOffset + side * position.x * aWidth
+    + bendDir * (H / b * (1.0 - cos(bs)))
+    + vec3(0.0, H / b * sin(bs), 0.0);
+  vec3 tangentDir = bendDir * sin(bs) + vec3(0.0, cos(bs), 0.0);
+  vec3 faceN = normalize(cross(side, tangentDir));
+  if (faceN.y < 0.0) faceN = -faceN;
+  vec3 objectNormal = normalize(mix(faceN, vec3(0.0, 1.0, 0.0), 0.45));
+  ${flower ? /* glsl */`
+  if (dot(aHead, aHead) > 0.0) {
+    gPos += vec3(aHead.x * cos(aYaw) + aHead.z * sin(aYaw), aHead.y, -aHead.x * sin(aYaw) + aHead.z * cos(aYaw));
+    objectNormal = vec3(0.0, 1.0, 0.0);
+  }
+  vGrass = aColor;
+  ` : /* glsl */`
+  vec3 rootCol = vec3(0.045, 0.11, 0.025);
+  vec3 tipCol = mix(vec3(0.20, 0.38, 0.07), vec3(0.42, 0.48, 0.12), aTint * aTint);
+  vGrass = mix(rootCol, tipCol, smoothstep(0.0, 1.0, s));
+  `}
+  vGrass = mix(vGrass, vec3(dot(vGrass, vec3(0.2126, 0.7152, 0.0722))), dead);
+`;
+
+function makeBendMaterial(flower) {
+  const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, metalness: 0 });
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, grassUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + BEND_DECLS + (flower ? 'attribute vec3 aHead;\nattribute vec3 aColor;\n' : ''))
+      .replace('#include <beginnormal_vertex>', BEND_BODY(flower))
+      .replace('#include <begin_vertex>', 'vec3 transformed = gPos;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vGrass;')
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+  };
+  mat.customProgramCacheKey = () => (flower ? 'flower' : 'grass');
+  return mat;
+}
+
+// a blade: tapered strip, 1 unit tall, 1 unit wide at the root (scaled per instance in the shader)
+function bladeGeometry(segments) {
+  const pos = [], idx = [];
+  for (let i = 0; i < segments; i++) {
+    const s = i / segments;
+    const w = 0.5 * Math.pow(1 - s, 0.6);
+    pos.push(-w, s, 0, w, s, 0);
+  }
+  pos.push(0, 1, 0);
+  for (let i = 0; i < segments - 1; i++) {
+    const a = i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const last = (segments - 1) * 2;
+  idx.push(last, last + 1, last + 2);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0), 3));
+  g.setIndex(idx);
+  return g;
+}
+
+// a flower: thin stem plus a small white head of five petals around a yellow center
+function flowerGeometry() {
+  const pos = [], head = [], col = [], idx = [];
+  const stem = [0.13, 0.24, 0.05];
+  const white = [0.86, 0.86, 0.82];
+  const yellow = [0.85, 0.6, 0.06];
+  const vert = (x, y, h, c) => { pos.push(x, y, 0); head.push(...h); col.push(...c); return pos.length / 3 - 1; };
+  const segs = 3;
+  for (let i = 0; i <= segs; i++) {
+    const s = i / segs;
+    vert(-0.5, s, [0, 0, 0], stem);
+    vert(0.5, s, [0, 0, 0], stem);
+  }
+  for (let i = 0; i < segs; i++) {
+    const a = i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+    const inner = vert(0, 1, [dx * 0.008, 0.004, dz * 0.008], white);
+    const outer = vert(0, 1, [dx * 0.055, 0.01, dz * 0.055], white);
+    const left = vert(0, 1, [dx * 0.03 + px * 0.016, 0.008, dz * 0.03 + pz * 0.016], white);
+    const right = vert(0, 1, [dx * 0.03 - px * 0.016, 0.008, dz * 0.03 - pz * 0.016], white);
+    idx.push(inner, left, outer, inner, outer, right);
+  }
+  const c = vert(0, 1, [0, 0.013, 0], yellow);
+  const ring = [];
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2;
+    ring.push(vert(0, 1, [Math.cos(a) * 0.012, 0.011, Math.sin(a) * 0.012], yellow));
+  }
+  for (let k = 0; k < 6; k++) idx.push(c, ring[k], ring[(k + 1) % 6]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0), 3));
+  g.setAttribute('aHead', new THREE.Float32BufferAttribute(head, 3));
+  g.setAttribute('aColor', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+// copies a base shape once per plant; place(i) returns where and how that plant grows
+function plantField(base, count, place, material) {
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.index = base.index;
+  for (const name in base.attributes) geo.setAttribute(name, base.attributes[name]);
+  const offset = new Float32Array(count * 3), lean = new Float32Array(count * 2);
+  const yaw = new Float32Array(count), height = new Float32Array(count), width = new Float32Array(count);
+  const tint = new Float32Array(count);
+  let n = 0;
+  for (let i = 0; i < count; i++) {
+    const p = place(i);
+    if (!p) continue;
+    offset.set([p.x, 0, p.z], n * 3);
+    const la = Math.random() * Math.PI * 2;
+    lean.set([Math.cos(la) * p.lean, Math.sin(la) * p.lean], n * 2);
+    yaw[n] = Math.random() * Math.PI * 2;
+    height[n] = p.height;
+    width[n] = p.width;
+    tint[n] = p.tint ?? 0;
+    n++;
+  }
+  geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offset, 3));
+  geo.setAttribute('aLean', new THREE.InstancedBufferAttribute(lean, 2));
+  geo.setAttribute('aYaw', new THREE.InstancedBufferAttribute(yaw, 1));
+  geo.setAttribute('aHeight', new THREE.InstancedBufferAttribute(height, 1));
+  geo.setAttribute('aWidth', new THREE.InstancedBufferAttribute(width, 1));
+  geo.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 1));
+  geo.instanceCount = n;
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.frustumCulled = false; // the shader moves the blades, so the base bounds are meaningless
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const randomInField = () => [minX + Math.random() * FIELD_W, minZ + Math.random() * FIELD_D];
+const inField = (x, z) => x >= minX && x <= minX + FIELD_W && z >= minZ && z <= minZ + FIELD_D;
+
+plantField(bladeGeometry(4), BLADE_COUNT, () => {
+  const [x, z] = randomInField();
+  const clump = noise2(x * 0.35, z * 0.35);
+  return {
+    x, z,
+    height: (0.22 + 0.3 * clump) * (0.7 + 0.6 * Math.random()),
+    width: 0.04 + 0.035 * Math.random(),
+    lean: 0.08 + 0.4 * Math.random() ** 2,
+    tint: noise2(x * 0.15 + 10, z * 0.15) * 0.8 + Math.random() * 0.2,
+  };
+}, makeBendMaterial(false));
+
+// flowers grow in patches
+const patches = Array.from({ length: 60 }, () => {
+  const [x, z] = randomInField();
+  return { x, z, r: 0.4 + Math.random() * 0.9 };
+});
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+plantField(flowerGeometry(), lowPower ? 1500 : 3200, i => {
+  const p = patches[i % patches.length];
+  const x = p.x + gauss() * p.r * 1.6, z = p.z + gauss() * p.r * 1.6;
+  if (!inField(x, z)) return null;
+  return { x, z, height: 0.32 + 0.22 * Math.random(), width: 0.008, lean: 0.05 + 0.15 * Math.random() };
+}, makeBendMaterial(true));
+
+// ---------- wind-blown petals ----------
+const PETAL_COUNT = lowPower ? 160 : 320;
+const WIND = new THREE.Vector3(1.15, 0, 0.35);
+const petalShape = new THREE.Shape();
+petalShape.moveTo(0, -0.05);
+petalShape.quadraticCurveTo(0.045, -0.01, 0, 0.06);
+petalShape.quadraticCurveTo(-0.045, -0.01, 0, -0.05);
+const petalMesh = new THREE.InstancedMesh(
+  new THREE.ShapeGeometry(petalShape, 6),
+  new THREE.MeshStandardMaterial({ color: 0xe8e6e0, side: THREE.DoubleSide, roughness: 0.7 }),
+  PETAL_COUNT);
+petalMesh.castShadow = true;
+petalMesh.frustumCulled = false;
+scene.add(petalMesh);
+const petalM = new THREE.Matrix4(), petalQ = new THREE.Quaternion(), petalE = new THREE.Euler();
+const petalP = new THREE.Vector3(), petalS = new THREE.Vector3();
+
+function resetPetal(p, anywhere) {
+  p.x = anywhere ? minX + Math.random() * FIELD_W : minX - rand(0, 4);
+  p.z = minZ + Math.random() * FIELD_D;
+  p.y = anywhere ? rand(0.05, 3) : rand(0.3, 3.2);
+  p.seed = Math.random() * 100;
+  p.speed = rand(0.6, 1.3);
+  p.spin = new THREE.Vector3(rand(-3, 3), rand(-2, 2), rand(-3, 3));
+  p.rot = new THREE.Vector3(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+  p.size = rand(2.2, 3.6);
+  return p;
+}
+const petals = Array.from({ length: PETAL_COUNT }, () => resetPetal({}, true));
+
+function updatePetals(dt, t) {
+  petals.forEach((p, i) => {
+    const gust = Math.pow(0.5 + 0.5 * Math.sin(t * 0.7 - p.x * 0.22 + p.z * 0.08), 2);
+    const flutter = Math.sin(t * 3.1 + p.seed) * 0.6 + Math.sin(t * 5.3 + p.seed * 2) * 0.3;
+    const grounded = p.y <= 0.04;
+    if (!(grounded && gust < 0.55)) {
+      p.x += WIND.x * p.speed * (0.35 + gust) * dt;
+      p.z += (WIND.z * p.speed + flutter * 0.25) * dt;
+      p.y = Math.max(0.03, p.y + ((grounded ? 0.9 : 0) + flutter * 0.35 + gust * 0.25 - 0.32) * dt);
+      p.rot.addScaledVector(p.spin, dt * (0.4 + gust));
+    }
+    if (p.x > minX + FIELD_W + 2 || p.z > minZ + FIELD_D + 2 || p.z < minZ - 2) resetPetal(p, false);
+    petalQ.setFromEuler(petalE.set(p.rot.x, p.rot.y, p.rot.z));
+    petalM.compose(petalP.set(p.x, p.y, p.z), petalQ, petalS.setScalar(p.size));
+    petalMesh.setMatrixAt(i, petalM);
+  });
+  petalMesh.instanceMatrix.needsUpdate = true;
+}
+
+// ---------- the cursor brushes the grass aside ----------
+const raycaster = new THREE.Raycaster();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const mouse = { on: false, ndc: new THREE.Vector2() };
+const cursor = { on: false, seen: false, pos: new THREE.Vector3(), last: new THREE.Vector3(), vel: new THREE.Vector3() };
+
+addEventListener('pointermove', e => {
+  mouse.on = true;
+  mouse.ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+});
+document.documentElement.addEventListener('mouseleave', () => { mouse.on = false; });
+
+function updateCursor(dt) {
+  cursor.on = false;
+  if (mouse.on) {
+    raycaster.setFromCamera(mouse.ndc, camera);
+    cursor.on = !!raycaster.ray.intersectPlane(floorPlane, cursor.pos);
+  }
+  if (cursor.on) {
+    if (cursor.seen) cursor.vel.subVectors(cursor.pos, cursor.last).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 8);
+    else cursor.vel.set(0, 0, 0);
+    cursor.last.copy(cursor.pos);
+  }
+  cursor.seen = cursor.on;
+}
+
+// ---------- arrows: overhunting ----------
+// Every few seconds unseen hunters off the edge of the field loose two arrows. They arc over the plain,
+// stick in the ground, stay there for 3 seconds and fade away, and then the next two come.
+const ARROW_LEN = 1.0;
+const ARROW_STAY = 3;      // seconds an arrow stays stuck in the ground
+const ARROW_FADE = 0.5;    // then it fades out over this long
+const GRAVITY = 9.8;
+const arrowShaftGeo = new THREE.CylinderGeometry(0.018, 0.018, ARROW_LEN, 6).translate(0, -ARROW_LEN / 2, 0); // tip at the origin, tail down -y
+const arrowHeadGeo = new THREE.ConeGeometry(0.045, 0.14, 8).translate(0, -0.07, 0);
+const arrowHitGeo = new THREE.CylinderGeometry(0.16, 0.16, ARROW_LEN + 0.2, 8).translate(0, -ARROW_LEN / 2, 0);
+const arrowFeatherGeo = new THREE.PlaneGeometry(0.07, 0.2).translate(0.035, -ARROW_LEN + 0.12, 0);
+
+function makeArrow() {
+  const mats = {
+    shaft: new THREE.MeshStandardMaterial({ color: 0x8a5a2b, roughness: 0.8, transparent: true }),
+    head: new THREE.MeshStandardMaterial({ color: 0x4a4a4a, roughness: 0.35, metalness: 0.7, transparent: true }),
+    feather: new THREE.MeshStandardMaterial({ color: 0xe8e2d4, roughness: 0.9, side: THREE.DoubleSide, transparent: true }),
+  };
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(arrowShaftGeo, mats.shaft), new THREE.Mesh(arrowHeadGeo, mats.head));
+  for (let i = 0; i < 3; i++) { // three feathers round the tail
+    const f = new THREE.Mesh(arrowFeatherGeo, mats.feather);
+    f.rotation.y = i * Math.PI * 2 / 3;
+    g.add(f);
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  const hitArea = new THREE.Mesh(arrowHitGeo, new THREE.MeshBasicMaterial({ visible: false }));
+  g.add(hitArea);
+  g.visible = false;
+  scene.add(g);
+  return { g, hitArea, mats: Object.values(mats), pos: new THREE.Vector3(), vel: new THREE.Vector3(), state: 'idle', t: 0, wait: 0 };
+}
+const arrows = Array.from({ length: 8 }, makeArrow); // enough for a pair in the air while others are still stuck
+const arrowUp = new THREE.Vector3(0, 1, 0), arrowDir = new THREE.Vector3(), arrowQ = new THREE.Quaternion(), wobbleQ = new THREE.Quaternion();
+const impacts = []; // short pushes on the grass where an arrow lands
+
+function shoot(arrow, from, to, flightTime, delay) {
+  arrow.pos.copy(from);
+  // aim so gravity brings it down on the target after flightTime seconds
+  arrow.vel.set((to.x - from.x) / flightTime, (to.y - from.y + 0.5 * GRAVITY * flightTime * flightTime) / flightTime, (to.z - from.z) / flightTime);
+  arrow.state = 'waiting';
+  arrow.wait = delay;
+  arrow.t = 0;
+  arrow.g.visible = false;
+  for (const m of arrow.mats) m.opacity = 1;
+}
+
+let nextVolley = 1.5;
+function volley() {
+  const free = arrows.filter(a => a.state === 'idle').slice(0, 2);
+  if (free.length < 2) return;
+  const side = Math.random() < 0.5 ? -1 : 1; // the hunters shoot from the left or the right
+  const target = new THREE.Vector3(rand(-7, 7), -0.25, rand(-6, 3.5));
+  const from = new THREE.Vector3(side * rand(16, 19), 1.6, target.z + rand(-4, 4));
+  const flight = rand(1.1, 1.4);
+  free.forEach((a, i) => {
+    const t = target.clone().add(new THREE.Vector3(rand(-1.2, 1.2), 0, rand(-0.9, 0.9)));
+    shoot(a, from.clone().add(new THREE.Vector3(0, 0, i * 0.6 - 0.3)), t, flight + i * 0.05, i * rand(0.12, 0.3));
+  });
+}
+
+function updateArrows(dt) {
+  nextVolley -= dt;
+  if (nextVolley <= 0) { volley(); nextVolley = rand(2.2, 3.4); }
+
+  for (const a of arrows) {
+    if (a.state === 'waiting') {
+      a.wait -= dt;
+      if (a.wait <= 0) { a.state = 'flying'; a.g.visible = true; }
+      else continue;
+    }
+    if (a.state === 'flying') {
+      a.vel.y -= GRAVITY * dt;
+      a.pos.addScaledVector(a.vel, dt);
+      a.g.quaternion.copy(arrowQ.setFromUnitVectors(arrowUp, arrowDir.copy(a.vel).normalize())); // point along its flight
+      if (a.pos.y <= -0.25) { // buried its head in the ground
+        a.pos.y = -0.25;
+        a.state = 'stuck';
+        a.t = 0;
+        a.stuckQ = a.g.quaternion.clone();
+        a.wobbleAxis = new THREE.Vector3(-a.vel.z, 0, a.vel.x).normalize();
+        impacts.push({ x: a.pos.x, z: a.pos.z, vx: a.vel.x * 0.3, vz: a.vel.z * 0.3, t: 0 });
+      }
+    } else if (a.state === 'stuck') {
+      a.t += dt;
+      // a quick twang that dies away
+      const wobble = Math.sin(a.t * 40) * 0.12 * Math.exp(-a.t * 6);
+      a.g.quaternion.copy(a.stuckQ).premultiply(wobbleQ.setFromAxisAngle(a.wobbleAxis, wobble));
+      if (a.t > ARROW_STAY) {
+        const k = Math.max(0, 1 - (a.t - ARROW_STAY) / ARROW_FADE);
+        for (const m of a.mats) m.opacity = k;
+        if (k === 0) { a.state = 'idle'; a.g.visible = false; }
+      }
+    }
+    a.g.position.copy(a.pos);
+  }
+
+  for (let i = impacts.length - 1; i >= 0; i--) {
+    impacts[i].t += dt;
+    if (impacts[i].t > 0.35) impacts.splice(i, 1);
+  }
+}
+
+// ---------- clicking an arrow: overhunting ----------
+// every animal on this site that hunting helped wipe out, in the order they disappeared
+WorldUI.init('Grassland');
+const HUNTING = {
+  title: '🏹 Overhunting',
+  sub: 'Animals it helped wipe out',
+  intro: 'People hunted these animals faster than they could have young, for meat, fur, oil, feathers, horns or sport, or because they were seen as pests. ' +
+         'Pick an animal to learn how hunting played a part in its extinction.',
+  verb: 'How hunting played a part',
+  victims: [
+    { id: 'aurochs', name: 'Aurochs', emoji: '🐂',
+      how: 'Nobles hunted the wild aurochs for meat and sport while its forests were cleared for farms. The herds shrank until only a few were left in a royal forest in Poland, where the last one died in 1627.' },
+    { id: 'dodo', name: 'Dodo', emoji: '🦤',
+      how: 'Sailors landing on Mauritius killed dodos for food. The birds had never met people and had no fear of them. Hunting, together with the rats, pigs and monkeys the sailors brought, wiped them out in less than a century.' },
+    { id: 'stellersseacow', name: 'Steller\'s Sea Cow', emoji: '🐋',
+      how: 'Fur hunters killed the slow, gentle sea cows for their meat and fat. Only 27 years after scientists first saw one in 1741, they were all gone.' },
+    { id: 'greatauk', name: 'Great Auk', emoji: '🐧',
+      how: 'Sailors killed great auks by the thousands for their meat, eggs, oil and soft feathers. As they grew rare, collectors paid high prices for skins and eggs, and the last known pair was killed in Iceland in 1844.' },
+    { id: 'quagga', name: 'Quagga', emoji: '🦓',
+      how: 'Settlers hunted quaggas for meat and leather, and to save the grass for their own livestock. The wild herds were gone by the late 1870s.' },
+    { id: 'passengerpigeon', name: 'Passenger Pigeon', emoji: '🕊️',
+      how: 'Hunters shot and netted passenger pigeons by the millions at their huge nesting colonies and shipped them by train to sell as cheap meat. Flocks of billions collapsed within a few decades.' },
+    { id: 'carolinaparakeet', name: 'Carolina Parakeet', emoji: '🦜',
+      how: 'Farmers shot them as orchard pests, and their feathers decorated hats. When one bird was shot, the rest of the flock circled back to it, so whole flocks could be killed at once.' },
+    { id: 'heathhen', name: 'Heath Hen', emoji: '🐔',
+      how: 'Hunted heavily for food, the heath hen was wiped out on the mainland by about 1870, leaving only a small group on Martha\'s Vineyard that never recovered.' },
+    { id: 'thylacine', name: 'Thylacine (Tasmanian Tiger)', emoji: '🐯',
+      how: 'Blamed for killing sheep, thylacines were hunted for a government reward paid for every one killed. More than 2,000 were killed between 1888 and 1909.' },
+    { id: 'japanesesealion', name: 'Japanese Sea Lion', emoji: '🦭',
+      how: 'In the early 1900s thousands of Japanese sea lions were killed for their oil, skins and whiskers, and young ones were caught for circuses. The population crashed and never came back.' },
+    { id: 'pyreneanibex', name: 'Pyrenean Ibex', emoji: '🐐',
+      how: 'Hunters prized its thick, curving horns as trophies. Hunting, along with farm animals grazing its mountain slopes, left just one female, Celia, who died in 2000.' },
+    { id: 'caribbeanmonkseal', name: 'Caribbean Monk Seal', emoji: '🦭',
+      how: 'For centuries these seals were killed for the oil in their blubber, which was burned in lamps and used to grease machines. Resting on open beaches, they were easy to kill.' },
+    { id: 'westernblackrhino', name: 'Western Black Rhino', emoji: '🦏',
+      how: 'Poachers killed western black rhinos for their horns, which sell for huge prices in illegal markets. By 2006, surveys could not find a single one.' },
+    { id: 'pintaislandtortoise', name: 'Pinta Island Tortoise', emoji: '🐢',
+      how: 'Whalers and sailors took giant tortoises by the thousands as food, because they could stay alive for months in a ship\'s hold without eating. Hunting left Pinta Island with almost none.' },
+  ],
+};
+
+// is the pointer over an arrow that's in the air or stuck in the ground?
+const clickNdc = new THREE.Vector2();
+function arrowUnder(e) {
+  clickNdc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(clickNdc, camera);
+  const live = arrows.filter(a => a.state === 'flying' || a.state === 'stuck').map(a => a.hitArea);
+  return raycaster.intersectObjects(live, false).length > 0;
+}
+addEventListener('pointermove', e => {
+  if (!WorldUI.isBusy()) renderer.domElement.classList.toggle('clickable', arrowUnder(e));
+});
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (arrowUnder(e)) WorldUI.causeList(HUNTING);
+});
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+let grassTime = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 1 / 30);
+  grassUniforms.uTime.value += dt;
+  updatePetals(dt, grassUniforms.uTime.value);
+  updateCursor(dt);
+  updateArrows(dt);
+
+  grassTime += dt;
+  const pushers = cursor.on
+    ? [{ x: cursor.pos.x, z: cursor.pos.z, r: 0.6, strength: 30, vx: cursor.vel.x, vz: cursor.vel.z, drag: 3 }]
+    : [];
+  for (const h of impacts) pushers.push({ x: h.x, z: h.z, r: 0.5, strength: 25, vx: h.vx, vz: h.vz, drag: 3 }); // the grass flinches where an arrow lands
+  while (grassTime >= GRASS_STEP) {
+    stepGrass(GRASS_STEP, pushers);
+    grassTime -= GRASS_STEP;
+  }
+  uploadGrass();
+  renderer.render(scene, camera);
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

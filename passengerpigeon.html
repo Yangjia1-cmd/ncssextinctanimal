@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Passenger Pigeon | Extinct</title>
+<script src="overlay.js"></script>
+<script src="found.js"></script>
+<script src="questions.js"></script>
 <style>
   :root {
     --paper: #f3ede1;
@@ -65,18 +68,14 @@
   <div class="stage" style="--s: min(48vw, 270px)">
     <div class="shadow"></div>
     <div class="cube"><div class="f1"></div><div class="f2"></div><div class="f3"></div><div class="f4"></div><div class="f5"></div><div class="f6"></div></div>
-    <div class="art"><span role="img" aria-label="Passenger Pigeon">🕊️</span></div>
+    <div class="art"><img src="passengeerpigeon.png" alt="Passenger Pigeon"></div>
   </div>
   <article>
     <h1>Passenger Pigeon</h1>
     <p class="species">Ectopistes migratorius</p>
-    <dl>
-      <dt>Extinct</dt><dd>1 Sep 1914</dd>
-      <dt>Last seen</dt><dd>1900 (in the wild)</dd>
-      <dt>Cause</dt><dd>Mass hunting, deforestation</dd>
-    </dl>
-    <p class="fact">Once the most common bird in North America, flying in flocks of billions. The last one, Martha, died in a zoo.</p>
+    <div id="questions"></div>
   </article>
 </main>
+<script>QA.mount('passengerpigeon', document.getElementById('questions'));</script>
 </body>
 </html>

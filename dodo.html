@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dodo | Extinct</title>
+<script src="overlay.js"></script>
+<script src="found.js"></script>
+<script src="questions.js"></script>
 <style>
   :root {
     --paper: #f3ede1;
@@ -65,18 +68,14 @@
   <div class="stage" style="--s: min(48vw, 270px)">
     <div class="shadow"></div>
     <div class="cube"><div class="f1"></div><div class="f2"></div><div class="f3"></div><div class="f4"></div><div class="f5"></div><div class="f6"></div></div>
-    <div class="art"><span role="img" aria-label="Dodo">🦤</span></div>
+    <div class="art"><img src="dodo.png" alt="Dodo"></div>
   </div>
   <article>
     <h1>Dodo</h1>
     <p class="species">Raphus cucullatus</p>
-    <dl>
-      <dt>Extinct</dt><dd>~1681</dd>
-      <dt>Last seen</dt><dd>1662</dd>
-      <dt>Cause</dt><dd>Hunting, invasive rats and pigs</dd>
-    </dl>
-    <p class="fact">A flightless bird from Mauritius. Gone less than a century after sailors arrived.</p>
+    <div id="questions"></div>
   </article>
 </main>
+<script>QA.mount('dodo', document.getElementById('questions'));</script>
 </body>
 </html>

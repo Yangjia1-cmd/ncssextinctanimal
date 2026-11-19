@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Laughing Owl | Extinct</title>
+<script src="overlay.js"></script>
+<script src="found.js"></script>
+<script src="questions.js"></script>
 <style>
   :root {
     --paper: #f3ede1;
@@ -65,18 +68,14 @@
   <div class="stage" style="--s: min(48vw, 270px)">
     <div class="shadow"></div>
     <div class="cube"><div class="f1"></div><div class="f2"></div><div class="f3"></div><div class="f4"></div><div class="f5"></div><div class="f6"></div></div>
-    <div class="art"><span role="img" aria-label="Laughing Owl">🦉</span></div>
+    <div class="art"><img src="laughingowl.png" alt="Laughing Owl"></div>
   </div>
   <article>
     <h1>Laughing Owl</h1>
     <p class="species">Ninox albifacies</p>
-    <dl>
-      <dt>Extinct</dt><dd>1914</dd>
-      <dt>Last seen</dt><dd>1914 (found dead)</dd>
-      <dt>Cause</dt><dd>Introduced stoats and cats</dd>
-    </dl>
-    <p class="fact">A New Zealand owl named for its shrieking, laughing call.</p>
+    <div id="questions"></div>
   </article>
 </main>
+<script>QA.mount('laughingowl', document.getElementById('questions'));</script>
 </body>
 </html>

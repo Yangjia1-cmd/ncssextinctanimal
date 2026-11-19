@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bramble Cay Melomys | Extinct</title>
+<script src="overlay.js"></script>
+<script src="found.js"></script>
+<script src="questions.js"></script>
 <style>
   :root {
     --paper: #f3ede1;
@@ -70,13 +73,9 @@
   <article>
     <h1>Bramble Cay Melomys</h1>
     <p class="species">Melomys rubicola</p>
-    <dl>
-      <dt>Extinct</dt><dd>2016 (declared)</dd>
-      <dt>Last seen</dt><dd>2009</dd>
-      <dt>Cause</dt><dd>Sea-level rise and storm surges</dd>
-    </dl>
-    <p class="fact">A small rodent from one tiny island. It is thought to be the first mammal wiped out by climate change.</p>
+    <div id="questions"></div>
   </article>
 </main>
+<script>QA.mount('bramblecaymelomys', document.getElementById('questions'));</script>
 </body>
 </html>

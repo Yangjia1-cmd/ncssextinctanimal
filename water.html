@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Water | Extinct Blocks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1a1a1a; color: #f2efe8; font-family: Georgia, serif; }
+  /* drained of color, like the grassland */
+  canvas { display: block; touch-action: none; filter: grayscale(1) contrast(1.08); cursor: crosshair; }
+  .back { position: fixed; top: 16px; left: 16px; padding: 8px 12px; font: 600 13px ui-monospace, Menlo, Consolas, monospace;
+    color: #f2efe8; text-decoration: none; background: rgba(20, 20, 20, 0.6); border: 1.5px solid #f2efe8; border-radius: 6px; }
+  .back:hover { background: #f2efe8; color: #111; }
+  .label { position: fixed; top: 16px; right: 20px; text-align: right; pointer-events: none; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8); }
+  .label h1 { margin: 0; font-size: 30px; }
+  .label p { margin: 2px 0 0; font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #cfcfcf; }
+  .hint { position: fixed; left: 0; right: 0; bottom: 24px; text-align: center; pointer-events: none; color: #e6e6e6;
+    font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.2em; text-transform: uppercase;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9); animation: hint 2.4s ease-in-out infinite; }
+  @keyframes hint { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.8; } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<a class="back" href="index.html#field">← Back to the field</a>
+<div class="label"><h1>Water</h1><p>Open sea · bird's-eye view</p></div>
+<div class="hint">click the water to make ripples</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// The sea seen from straight above: one full-screen quad, waves drawn in the shader.
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+const VIEW = 14;        // meters of sea from the top of the screen to the bottom
+const MAX_RIPPLES = 8;
+
+const uniforms = {
+  uTime: { value: 0 },
+  uAspect: { value: innerWidth / innerHeight },
+  uView: { value: VIEW },
+  uRipples: { value: Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4(0, 0, -100, 0)) },
+};
+
+const material = new THREE.ShaderMaterial({
+  uniforms,
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+  `,
+  fragmentShader: /* glsl */`
+    precision highp float;
+    uniform float uTime, uAspect, uView;
+    uniform vec4 uRipples[${MAX_RIPPLES}]; // xy = where (meters), z = when it started, w = strength
+    varying vec2 vUv;
+
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + 1.0), u.x), u.y);
+    }
+
+    // a sum of travelling waves; deep-water waves move at sqrt(g / k), so long swells outrun short chop
+    float waves(vec2 p) {
+      float h = 0.0, amp = 0.16, len = 7.0, a = 0.35;
+      for (int i = 0; i < 9; i++) {
+        vec2 dir = vec2(cos(a), sin(a));
+        float k = 6.2832 / len;
+        float phase = dot(dir, p) * k - sqrt(9.81 * k) * uTime;
+        // sharpened sine: narrow crests, wide troughs, like real swell
+        h += amp * (pow(sin(phase) * 0.5 + 0.5, 2.2) * 2.0 - 1.0);
+        amp *= 0.68; len *= 0.7; a += 1.9;
+      }
+      return h;
+    }
+
+    float ripples(vec2 p) {
+      float h = 0.0;
+      for (int i = 0; i < ${MAX_RIPPLES}; i++) {
+        vec4 r = uRipples[i];
+        float age = uTime - r.z;
+        if (age < 0.0 || age > 6.0) continue;
+        float d = length(p - r.xy);
+        float front = age * 1.6;                       // ring spreads out
+        float env = exp(-pow(d - front, 2.0) * 1.2);   // only near the moving ring
+        h += r.w * sin(d * 7.0 - age * 11.0) * env * exp(-age * 0.7) / (1.0 + d * 0.6);
+      }
+      return h;
+    }
+
+    float height(vec2 p) { return waves(p) + ripples(p) * 0.12; }
+
+    void main() {
+      vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0) * uView;
+      float e = 0.04;
+      float h = height(p);
+      vec3 n = normalize(vec3(height(p - vec2(e, 0)) - height(p + vec2(e, 0)), 2.0 * e,
+                              height(p - vec2(0, e)) - height(p + vec2(0, e))));
+
+      // looking straight down: deep water is dark, crests pick up light
+      vec3 deep = vec3(0.02, 0.10, 0.17), shallow = vec3(0.07, 0.32, 0.40);
+      vec3 col = mix(deep, shallow, clamp(h * 1.6 + 0.5, 0.0, 1.0));
+
+      // sky reflection grows where the surface tilts away from us
+      float fres = pow(1.0 - n.y, 2.0);
+      col = mix(col, vec3(0.6, 0.72, 0.8), clamp(fres * 6.0, 0.0, 0.55));
+
+      // sun glints
+      vec3 L = normalize(vec3(0.45, 1.0, -0.3));
+      vec3 H = normalize(L + vec3(0.0, 1.0, 0.0));
+      col += vec3(1.0, 0.96, 0.88) * pow(max(dot(n, H), 0.0), 420.0) * 1.6;
+      col *= 0.85 + 0.25 * max(dot(n, L), 0.0);
+
+      // shimmering light lines under the surface
+      float c = noise(p * 1.6 + vec2(uTime * 0.25, -uTime * 0.18)) + noise(p * 2.3 - vec2(uTime * 0.2, uTime * 0.3));
+      col += vec3(0.08, 0.14, 0.14) * pow(1.0 - abs(c - 1.0), 8.0);
+
+      // foam on the sharpest crests, broken up by noise
+      float foam = smoothstep(0.22, 0.34, h) * smoothstep(0.35, 0.75, noise(p * 3.0 + uTime * 0.4));
+      col = mix(col, vec3(0.9), foam * 0.6);
+
+      gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+    }
+  `,
+});
+scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
+
+// click or drag to disturb the surface
+let next = 0, lastDrop = 0;
+function drop(x, y, strength) {
+  const r = uniforms.uRipples.value[next];
+  r.set((x / innerWidth - 0.5) * uniforms.uAspect.value * VIEW, (0.5 - y / innerHeight) * VIEW, uniforms.uTime.value, strength);
+  next = (next + 1) % MAX_RIPPLES;
+}
+let down = false;
+renderer.domElement.addEventListener('pointerdown', e => { down = true; drop(e.clientX, e.clientY, 1); });
+addEventListener('pointerup', () => { down = false; });
+addEventListener('pointermove', e => {
+  if (!down || uniforms.uTime.value - lastDrop < 0.15) return;
+  lastDrop = uniforms.uTime.value;
+  drop(e.clientX, e.clientY, 0.6);
+});
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  uniforms.uTime.value += Math.min(clock.getDelta(), 1 / 30);
+  renderer.render(scene, camera);
+});
+
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  uniforms.uAspect.value = innerWidth / innerHeight;
+});
+</script>
+</body>
+</html>
