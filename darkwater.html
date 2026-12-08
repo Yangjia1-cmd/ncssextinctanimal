@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Black Tide | Extinct Blocks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #03060c; color: #f2efe8; font-family: Georgia, serif; }
+  canvas { display: block; touch-action: none; }
+  .back { position: fixed; top: 16px; left: 16px; padding: 8px 12px; font: 600 13px ui-monospace, Menlo, Consolas, monospace; z-index: 5;
+    color: #f2efe8; text-decoration: none; background: rgba(20, 20, 20, 0.6); border: 1.5px solid #f2efe8; border-radius: 6px; }
+  .back:hover { background: #f2efe8; color: #111; }
+  .label { position: fixed; bottom: 16px; right: 20px; text-align: right; pointer-events: none; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8); }
+  .label h1 { margin: 0; font-size: 26px; }
+  .label p { margin: 2px 0 0; font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #9aa6b8; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<a class="back" href="index.html#field">← Back to the field</a>
+<div class="label"><h1>Black Tide</h1><p>The sea at night, by lighthouse</p></div>
+<script src="found.js"></script>
+<script src="questions.js"></script>
+<script src="animalart.js"></script>
+<script src="skeletons.js"></script>
+<script src="worldui.js"></script>
+<script src="nightsearch.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { Water } from 'three/addons/objects/Water.js';
+
+// The sea at night (the realistic water of sketchwater.html, by moonlight), seen from the same camera as the other
+// worlds. A lighthouse stands on a rocky island; steer
+// its beam across the water to search for the last of the water animals, whose eyes shine back from the waves.
+
+// ---------- scene ----------
+const lowPower = matchMedia('(pointer: coarse)').matches || innerWidth < 800;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.8;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#03060c');
+scene.fog = new THREE.Fog('#03060c', 24, 42);
+
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 15, 10);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.HemisphereLight(0x23324f, 0x020306, 0.3));
+// the moon sits low behind the sea, laying a shimmering path across the waves toward you
+const moon = new THREE.DirectionalLight(0xc9d6ff, 0.9);
+moon.position.set(-2, 5, -14);
+scene.add(moon);
+
+// ---------- the night sky: stars and a moon, for the sea to reflect ----------
+const MOON_DIR = new THREE.Vector3(-0.12, 0.8, -0.58).normalize(); // high behind the sea, so its shimmering path runs down the middle of the view
+const nightSky = new THREE.Mesh(new THREE.SphereGeometry(85, 48, 24), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { uMoon: { value: MOON_DIR }, uTime: { value: 0 } },
+  vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform vec3 uMoon; uniform float uTime; varying vec3 vDir;
+    float h(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+    void main() {
+      vec3 d = normalize(vDir);
+      // deep blue-black overhead, a little lighter toward the horizon
+      vec3 col = mix(vec3(0.03, 0.05, 0.10), vec3(0.004, 0.008, 0.02), smoothstep(0.0, 0.7, d.y));
+      // stars, twinkling
+      vec3 cell = floor(d * 260.0);
+      float s = h(cell);
+      if (s > 0.9965) col += vec3(0.9, 0.95, 1.0) * (s - 0.9965) * 260.0 * (0.6 + 0.4 * sin(uTime * 3.0 + s * 90.0)) * smoothstep(0.02, 0.2, d.y);
+      // the moon and its glow
+      float m = dot(d, normalize(uMoon));
+      col += vec3(0.75, 0.8, 0.95) * pow(max(m, 0.0), 300.0) * 0.5 + vec3(0.25, 0.3, 0.42) * pow(max(m, 0.0), 30.0) * 0.06;
+      col = mix(col, vec3(1.6, 1.62, 1.7), smoothstep(0.99955, 0.99972, m));
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+}));
+scene.add(nightSky);
+moon.position.copy(MOON_DIR).multiplyScalar(20);
+
+// ---------- the sea ----------
+// The realistic water from sketchwater.html, at night: a true mirror of the stars, the moon, the lighthouse and its
+// beam, broken up by slow swells and small waves, with a shimmering path of moonlight. The lighthouse beam lights its
+// own patch of water (worked into the water's shader, since this water doesn't take ordinary lights).
+const SWELLS = [[0.62, 0.78, 46, 1.0], [0.95, 0.3, 31, 0.6], [0.2, 0.98, 22, 0.35]]; // direction x, z, wavelength, height
+const SWELL_SIZE = 0.28;
+const seaTime = { value: 0 };
+// the sea's height, the same in JS as in the shader, so the eyes bob on the surface
+function waveY(x, z, t) {
+  let h = 0;
+  SWELLS.forEach(([dx, dz, len, a], i) => {
+    const n = Math.hypot(dx, dz), k = 6.2832 / len;
+    const ph = (dx / n * x + dz / n * z) * k - Math.sqrt(9.8 * k) * t + i * 1.7;
+    h += a * SWELL_SIZE * (Math.pow(0.5 + 0.5 * Math.sin(ph), 1.6) * 2 - 1);
+  });
+  return h;
+}
+const waterNormals = new THREE.TextureLoader().load('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/textures/waternormals.jpg');
+waterNormals.wrapS = waterNormals.wrapT = THREE.RepeatWrapping;
+const sea = new Water(new THREE.PlaneGeometry(160, 160, lowPower ? 160 : 240, lowPower ? 160 : 240), {
+  textureWidth: lowPower ? 512 : 1024, textureHeight: lowPower ? 512 : 1024,
+  waterNormals, sunDirection: MOON_DIR.clone(), sunColor: 0xd2ddff, waterColor: 0x020b14, distortionScale: 6, fog: true,
+});
+sea.rotation.x = -Math.PI / 2;
+sea.material.uniforms.size.value = 3.2; // small, quick waves that break the moonlight into a shimmering path
+const beam = { center: new THREE.Vector3(), radius: { value: 1.5 }, on: { value: 0 }, lamp: new THREE.Vector3() };
+Object.assign(sea.material.uniforms, {
+  uSwell: { value: SWELL_SIZE }, uSeaTime: seaTime,
+  uBeam: { value: beam.center }, uBeamR: beam.radius, uBeamOn: beam.on, uLamp: { value: beam.lamp },
+});
+sea.material.onBeforeCompile = shader => {
+  const swell = `
+    uniform float uSwell; uniform float uSeaTime;
+    vec3 swell(vec2 p, float t) {
+      vec3 s = vec3(0.0);
+      vec4 W[3]; W[0] = vec4(0.62, 0.78, 46.0, 1.0); W[1] = vec4(0.95, 0.3, 31.0, 0.6); W[2] = vec4(0.2, 0.98, 22.0, 0.35);
+      for (int i = 0; i < 3; i++) {
+        vec2 d = normalize(W[i].xy); float k = 6.2832 / W[i].z, a = W[i].w * uSwell;
+        float ph = dot(d, p) * k - sqrt(9.8 * k) * t + float(i) * 1.7;
+        s.x += a * (pow(0.5 + 0.5 * sin(ph), 1.6) * 2.0 - 1.0);
+        s.yz += a * 1.6 * pow(0.5 + 0.5 * sin(ph), 0.6) * cos(ph) * k * d;
+      }
+      return s;
+    }`;
+  shader.vertexShader = shader.vertexShader
+    .replace('void main() {', `${swell}\nvarying vec2 vSwellSlope;\nvoid main() {`)
+    .replace('vec4 mvPosition =  modelViewMatrix * vec4( position, 1.0 );', `
+      vec3 sw = swell(worldPosition.xz, uSeaTime);
+      vSwellSlope = sw.yz;
+      vec4 mvPosition = modelViewMatrix * vec4(position + vec3(0.0, 0.0, sw.x), 1.0); // the plane lies flat, so its local z is up`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('varying vec4 worldPosition;', `varying vec4 worldPosition;
+      varying vec2 vSwellSlope;
+      uniform vec3 uBeam; uniform float uBeamR; uniform float uBeamOn; uniform vec3 uLamp;
+      // gentle crossing ripples, so the sea always moves and breaks the moonlight up (as in sketchwater.html)
+      vec2 ripples(vec2 p, float t) {
+        p += vec2(sin(p.y * 0.21 + t * 0.3) + 0.6 * sin(p.y * 0.53 - p.x * 0.31 + t * 0.4), sin(p.x * 0.17 - t * 0.25) + 0.6 * sin(p.x * 0.47 + p.y * 0.29 - t * 0.35)) * 2.2;
+        vec2 g = vec2(0.0);
+        vec4 R[5];
+        R[0] = vec4(0.10, 1.00, 2.6, 1.0); R[1] = vec4(0.45, 0.89, 1.9, 0.8); R[2] = vec4(-0.35, 0.94, 3.4, 0.7);
+        R[3] = vec4(0.80, 0.60, 1.3, 0.45); R[4] = vec4(-0.75, 0.66, 1.1, 0.35);
+        for (int i = 0; i < 5; i++) {
+          vec2 d = normalize(R[i].xy); float k = 6.2832 / R[i].z;
+          float ph = dot(d, p) * k - sqrt(9.8 * k) * t * 0.35 + float(i) * 2.1;
+          g += d * cos(ph) * R[i].w;
+        }
+        return g;
+      }`)
+    .replace('vec3( 0.1 ) + reflectionSample', 'vec3( 0.004 ) + reflectionSample') // no daylight haze on the water at night
+    .replace('vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );',
+             `vec2 rip = ripples(worldPosition.xz, time) * 0.22;
+              vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) + vec3(-vSwellSlope.x - rip.x, 0.0, -vSwellSlope.y - rip.y) * 2.0 );`)
+    // the lighthouse beam: a pool of warm light on the water, glinting off the little waves
+    .replace('vec3 outgoingLight = albedo;', `vec3 outgoingLight = albedo;
+      float bd = length(worldPosition.xz - uBeam.xz);
+      float pool = (1.0 - smoothstep(uBeamR * 0.5, uBeamR * 1.05, bd)) * uBeamOn;
+      vec3 toLamp = normalize(uLamp - worldPosition.xyz);
+      float glint = pow(max(dot(eyeDirection, reflect(-toLamp, surfaceNormal)), 0.0), 40.0);
+      // lit by how each little wave faces the lamp, with bright glints where it catches it just right
+      outgoingLight += vec3(1.0, 0.94, 0.78) * pool * (0.1 + 0.9 * pow(max(dot(surfaceNormal, toLamp), 0.0), 3.0) + 4.0 * glint);`);
+};
+scene.add(sea);
+
+// a few dark rocks breaking the surface
+const rockMat = new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.9 });
+for (const [x, z, r] of [[-10.5, -7, 0.9], [-9.5, -6.2, 0.5], [10, -8, 1.1], [11, 2, 0.7], [-11, 3, 0.6]]) {
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rockMat);
+  rock.position.set(x, 0, z);
+  rock.scale.y = 0.55;
+  rock.rotation.set(Math.random(), Math.random() * 3, Math.random());
+  scene.add(rock);
+}
+
+// ---------- the lighthouse ----------
+// red and white bands, a gallery round the top, a glowing lamp room and a red cap. Its lamp turns to follow
+// the beam. (It stands here, right of center and toward the back, so the whole tower stays on screen.)
+const LIGHTHOUSE = { x: 7, z: -4, r: 2.2 };
+const lighthouse = new THREE.Group();
+lighthouse.position.set(LIGHTHOUSE.x, 0, LIGHTHOUSE.z);
+{
+  const island = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5, 1), rockMat);
+  island.scale.set(1.2, 0.35, 1.1);
+  island.position.y = 0.05;
+  lighthouse.add(island);
+  const white = new THREE.MeshStandardMaterial({ color: 0xe8e4dc, roughness: 0.7 });
+  const red = new THREE.MeshStandardMaterial({ color: 0xa8322a, roughness: 0.7 });
+  const bands = 4, H = 2.2, r0 = 0.48, r1 = 0.32;
+  for (let i = 0; i < bands; i++) { // a tapering tower in four bands
+    const a = i / bands, b = (i + 1) / bands;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(r0 + (r1 - r0) * b, r0 + (r1 - r0) * a, H / bands, 20), i % 2 ? red : white);
+    band.position.y = 0.45 + H * (a + b) / 2;
+    lighthouse.add(band);
+  }
+  const top = 0.45 + H;
+  const gallery = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.06, 20), new THREE.MeshStandardMaterial({ color: 0x222222 }));
+  gallery.position.y = top + 0.03;
+  const room = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.42, 16),
+    new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffd27a, emissiveIntensity: 1.6, transparent: true, opacity: 0.85 }));
+  room.position.y = top + 0.27;
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.34, 16), red);
+  cap.position.y = top + 0.65;
+  lighthouse.add(gallery, room, cap);
+  // the lamp: a hooded light inside the lamp room that turns toward the beam
+  const lamp = new THREE.Group();
+  lamp.position.y = top + 0.27;
+  const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 0.22, 12, 1, true), new THREE.MeshStandardMaterial({ color: 0x333333, side: THREE.DoubleSide }));
+  hood.rotation.x = Math.PI / 2;
+  hood.position.z = 0.08;
+  lamp.add(hood);
+  lighthouse.add(lamp);
+  lighthouse.userData.lamp = lamp;
+  // its glow
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffe2a0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    map: (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })() }));
+  halo.scale.setScalar(1.6);
+  halo.position.y = top + 0.27;
+  lighthouse.add(halo);
+  lighthouse.userData.lampY = top + 0.27;
+}
+scene.add(lighthouse);
+const LAMP = new THREE.Vector3(LIGHTHOUSE.x, lighthouse.userData.lampY, LIGHTHOUSE.z);
+
+// ---------- the search ----------
+WorldUI.init('Black Tide');
+// the last sighting of each water animal, from what's known about it
+const ANIMALS = [
+  { id: 'baiji', name: 'Baiji (Yangtze River Dolphin)', emoji: '🐬',
+    about: 'The baiji was a pale gray dolphin with a long, slightly upturned beak, found only in the Yangtze River in China. Its eyes were tiny and it could barely see in the muddy water, so it found its way and its food with echolocation.',
+    record: 'Qiqi, a baiji who had lived for 22 years in an aquarium in Wuhan, China, died in 2002. He is the last baiji anyone can be sure of.' },
+  { id: 'caribbeanmonkseal', name: 'Caribbean Monk Seal', emoji: '🦭',
+    about: 'The Caribbean monk seal was a brown-gray seal about 2.4 m long, the only seal native to the Caribbean Sea and the Gulf of Mexico. It rested on sandy beaches and low islands and fed on fish and other sea life.',
+    record: 'The last confirmed sighting was in 1952, at Serranilla Bank between Jamaica and Nicaragua.' },
+  { id: 'greatauk', name: 'Great Auk', emoji: '🐧',
+    about: 'The great auk was a flightless seabird about 80 cm tall, black on top and white underneath. It was the original "penguin": the name was used for it long before it was given to the birds of the Southern Hemisphere.',
+    record: 'The last known pair was killed on Eldey Island, Iceland, in 1844. One was reported off Newfoundland in 1852, but that was never confirmed.' },
+  { id: 'japanesesealion', name: 'Japanese Sea Lion', emoji: '🦭',
+    about: 'The Japanese sea lion was a close relative of the California sea lion. Males were large and dark gray-brown, much bigger than the females, and gathered on beaches and rocky islets around the Sea of Japan to breed.',
+    record: 'The last confirmed record is a young sea lion caught off Hokkaido, Japan, in 1974.' },
+  { id: 'stellersseacow', name: 'Steller\'s Sea Cow', emoji: '🐋',
+    about: 'Steller\'s sea cow was an enormous relative of the manatee, up to about 9 m long and weighing several tonnes. It had thick, rough skin like tree bark and no teeth, and it grazed on kelp in shallow water.',
+    record: 'The last ones were seen around the Commander Islands in the Bering Sea in 1768, just 27 years after scientists first saw one.' },
+];
+// living sea animals whose eyes also shine back from the water
+const DECOYS = [
+  { emoji: '🦭', name: 'a harbour seal',
+    about: 'Harbour seals live along the cold and cool coasts of the northern oceans, hauling out on rocks and sandbanks to rest. They are still common, and protected in many places.' },
+  { emoji: '🐬', name: 'a bottlenose dolphin',
+    about: 'Bottlenose dolphins live in warm and temperate seas all over the world, in pods that hunt fish together. They are not endangered.' },
+  { emoji: '🐢', name: 'a green sea turtle',
+    about: 'Green sea turtles graze on seagrass in warm seas and swim thousands of kilometers to lay their eggs on beaches. They are endangered, but protecting their nesting beaches is helping them recover in many places.' },
+  { emoji: '🦦', name: 'a sea otter',
+    about: 'Sea otters were hunted almost to extinction for their thick fur. Protected since 1911, they have come back along parts of the North Pacific coast, though they are still endangered.' },
+  { emoji: '🐟', name: 'an Atlantic cod',
+    about: 'Atlantic cod were once so plentiful that people thought they could never run out. Overfishing crashed many cod populations, but cod are still alive today.' },
+  { emoji: '🐙', name: 'a common octopus',
+    about: 'Common octopuses live in warm coastal seas around the world. They are clever hunters that can change color in a blink, and they are still common.' },
+  { emoji: '🦀', name: 'a shore crab',
+    about: 'Shore crabs scuttle over rocks and seaweed along the coast, sideways. They are one of the most common crabs in the world.' },
+];
+const search = NightSearch.start({
+  THREE, scene, camera, renderer, animals: ANIMALS, decoys: DECOYS,
+  area: { x0: -9, x1: 9, z0: -7, z1: 3.5 },
+  eyeY: (x, z, t) => waveY(x, z, t) + 0.08, // just above the waves, bobbing with them
+  lightFrom: LAMP, lightName: 'lighthouse beam', showBeam: true, // the light comes from the lighthouse, not the viewer
+  avoid: [LIGHTHOUSE],                                           // no eyes on its island
+  decoyTabs: true, moment: false,                                // a tab about each animal you find, and no pop-ups
+  learnMore: true,                                               // its tab's button: "Learn more about this animal"
+});
+// the lamp turns to follow its beam
+const lampLook = new THREE.Vector3();
+function turnLamp() {
+  lampLook.copy(search.aim).sub(LAMP);
+  lighthouse.userData.lamp.rotation.y = Math.atan2(lampLook.x, lampLook.z);
+}
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+let time = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 1 / 30);
+  time += dt;
+  seaTime.value = time;
+  sea.material.uniforms.time.value = time * 0.5;
+  nightSky.material.uniforms.uTime.value = time;
+  search.update(dt, time);
+  turnLamp();
+  // the beam's pool of light on the water follows the beam
+  beam.center.copy(search.aim); beam.lamp.copy(LAMP); beam.on.value = search.light();
+  if (location.search.includes('beamtest')) { beam.center.set(-2, 0, -1); beam.on.value = 1; } // a fixed beam, for testing
+  renderer.render(scene, camera);
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

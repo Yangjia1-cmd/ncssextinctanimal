@@ -25,13 +25,13 @@ window.WorldUI = (() => {
       background: transparent; color-scheme: normal; opacity: 0; pointer-events: none; transition: opacity 0.4s; }
     body.dimmed #animalView { opacity: 1; pointer-events: auto; }
 
-    #worldPop { width: min(92vw, 460px); max-height: 88vh; padding: 0; border: 1.5px solid #1d1a16; border-radius: 10px;
+    #worldPop { width: min(92vw, 460px); max-height: 88vh; overflow-y: auto; padding: 0; border: 1.5px solid #1d1a16; border-radius: 10px;
       background: #f3ede1; color: #1d1a16; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
     #worldPop::backdrop { background: rgba(5, 15, 25, 0.55); }
     .pop { padding: 22px 24px 24px; position: relative; font-family: Georgia, serif; }
     .pop h2 { margin: 0 0 4px; font-size: 24px; padding-right: 24px; }
     .pop .sub { margin: 0 0 16px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.06em;
-      text-transform: uppercase; color: #b5452b; }
+      text-transform: uppercase; color: #1f5fa8; }
     .pop p { margin: 0 0 14px; font-size: 16px; line-height: 1.55; }
     .pop ul { list-style: none; margin: 0; padding: 0; border-top: 1.5px solid #1d1a16; }
     .pop li { border-bottom: 1px solid rgba(29, 26, 22, 0.2); }
@@ -47,9 +47,9 @@ window.WorldUI = (() => {
       background: #fffaf0; border: 1.5px solid #1d1a16; border-radius: 6px; cursor: pointer; }
     .pop .btn:hover, .pop .btn.primary { background: #1d1a16; color: #f3ede1; }
     .pop .btn.primary:hover { background: #3f7a3a; border-color: #3f7a3a; }
-    .pop .answer { margin: 0 0 14px; padding: 10px 14px; border-left: 4px solid #b5452b; background: #fffaf0; }
+    .pop .answer { margin: 0 0 14px; padding: 10px 14px; border-left: 4px solid #1f5fa8; background: #fffaf0; }
     .pop .answer b { display: block; font: 11px ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase;
-      letter-spacing: 0.06em; color: #b5452b; margin-bottom: 2px; }
+      letter-spacing: 0.06em; color: #1f5fa8; margin-bottom: 2px; }
     .pop .progress { margin: 12px 0 0; font: 12px ui-monospace, Menlo, Consolas, monospace; color: #6b6257; }
     .pop .close { position: absolute; top: 10px; right: 12px; border: 0; background: none; font-size: 22px; cursor: pointer; color: #6b6257; }
   `;

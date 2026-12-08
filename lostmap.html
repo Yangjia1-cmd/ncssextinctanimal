@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Lost Map | Extinct Blocks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1f150d; color: #f2efe8; font-family: Georgia, serif; }
+  canvas { display: block; touch-action: none; }
+  canvas.grab { cursor: grab; }
+  canvas.grabbing { cursor: grabbing; }
+  canvas.clickable { cursor: pointer; }
+  .back { position: fixed; top: 16px; left: 16px; padding: 8px 12px; font: 600 13px ui-monospace, Menlo, Consolas, monospace; z-index: 5;
+    color: #f2efe8; text-decoration: none; background: rgba(20, 20, 20, 0.6); border: 1.5px solid #f2efe8; border-radius: 6px; }
+  .back:hover { background: #f2efe8; color: #111; }
+  .label { position: fixed; bottom: 16px; right: 20px; text-align: right; pointer-events: none; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8); }
+  .label h1 { margin: 0; font-size: 26px; }
+  .label p { margin: 2px 0 0; font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #cdb898; }
+  .bar { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; z-index: 5;
+    max-width: calc(100vw - 32px); padding: 8px 10px 8px 14px; color: #f3ede1; background: rgba(20, 14, 8, 0.8);
+    border: 1.5px solid rgba(243, 237, 225, 0.5); border-radius: 8px; font: 13px ui-monospace, Menlo, Consolas, monospace; transition: opacity 0.4s; }
+  .bar b { font-family: Georgia, serif; font-size: 15px; font-weight: 600; }
+  .bar button { padding: 5px 9px; font: 600 12px ui-monospace, Menlo, Consolas, monospace; color: #111; background: #f3ede1;
+    border: 0; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+  .bar button:hover { background: #fff; }
+  .toast { position: fixed; left: 50%; bottom: 64px; transform: translate(-50%, 10px); max-width: calc(100vw - 32px); padding: 10px 14px;
+    color: #f3ede1; background: rgba(20, 14, 8, 0.88); border-radius: 8px; font: 15px Georgia, serif; text-align: center;
+    opacity: 0; pointer-events: none; transition: opacity 0.3s, transform 0.3s; z-index: 5; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  body.dimmed .bar, body.dimmed .toast { opacity: 0; pointer-events: none; }
+  /* the note from the bottle, on old paper */
+  .pop .note { margin: 0 0 14px; padding: 16px 18px; font: italic 18px/1.6 Georgia, serif; color: #3a2a18; border-radius: 4px;
+    background: radial-gradient(ellipse at 30% 20%, #f6ecd2, #e6d3a8 70%, #d6bf8c); box-shadow: inset 0 0 18px rgba(120, 80, 30, 0.35); }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<a class="back" href="index.html#field">← Back to the field</a>
+<div class="label"><h1>The Lost Map</h1><p>Where did they live?</p></div>
+<div class="bar"><span id="what">🗺️ Choose an animal</span><button id="book">📓 Pick an animal</button></div>
+<div class="toast" id="toast"></div>
+<script src="found.js"></script>
+<script src="questions.js"></script>
+<script src="animalart.js"></script>
+<script src="skeletons.js"></script>
+<script src="worldui.js"></script>
+<script src="worldmap.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+// An old map of the world lies on a wooden table. Pick an animal: its glass block appears on the table beside a
+// corked bottle. Click the bottle and it opens: the note inside is a clue to where the animal lived. Then drag
+// the block onto the map. Drop it in the right place and a little living patch of its home rises out of the paper.
+
+// ---------- the land animals, where they lived, and the note in the bottle ----------
+// lat/lon is the middle of where it lived; `within` is how close (in degrees) a drop has to be; `home` is the
+// kind of little habitat that rises out of the map.
+const ANIMALS = [
+  { id: 'aurochs', name: 'Aurochs', emoji: '🐂', lat: 51, lon: 18, within: 12, home: 'woods',
+    note: 'Herds of my kind once roamed the grasslands and open woods of Europe, Asia and North Africa. The very last of us lived in a forest in Poland, in the middle of Europe.' },
+  { id: 'bramblecaymelomys', name: 'Bramble Cay Melomys', emoji: '🐭', lat: -9.1, lon: 143.9, within: 7, home: 'cay',
+    note: 'My whole world was one tiny coral island, in the narrow strait between the top of Australia and the big island of New Guinea.' },
+  { id: 'carolinaparakeet', name: 'Carolina Parakeet', emoji: '🦜', lat: 34, lon: -84, within: 12, home: 'woods',
+    note: 'My noisy flocks lived in the forests and river valleys of the eastern United States, from the Ohio River all the way down to Florida.' },
+  { id: 'dodo', name: 'Dodo', emoji: '🦤', lat: -20.3, lon: 57.5, within: 7, home: 'island',
+    note: 'I lived on just one island in the Indian Ocean, a little way east of the huge island of Madagascar.' },
+  { id: 'goldentoad', name: 'Golden Toad', emoji: '🐸', lat: 10.3, lon: -84.8, within: 7, home: 'cloudforest',
+    note: 'I lived high in a misty cloud forest in a small country of Central America, on the narrow strip of land between two oceans.' },
+  { id: 'heathhen', name: 'Heath Hen', emoji: '🐔', lat: 41.4, lon: -70.6, within: 7, home: 'heath',
+    note: 'I lived in the scrubby heathlands of North America\'s Atlantic coast. My last home was a small island just off the coast of Massachusetts.' },
+  { id: 'ivorybilledwoodpecker', name: 'Ivory-billed Woodpecker', emoji: '🐦', lat: 31, lon: -91, within: 8, home: 'swamp',
+    note: 'I drummed on dead trees in the old swamp forests of the south-east United States, near where the Mississippi River meets the Gulf of Mexico.' },
+  { id: 'laughingowl', name: 'Laughing Owl', emoji: '🦉', lat: -43, lon: 171.5, within: 9, home: 'rocks',
+    note: 'I nested among the rocks of a country made of two long islands in the south-west Pacific, far to the south-east of Australia.' },
+  { id: 'passengerpigeon', name: 'Passenger Pigeon', emoji: '🕊️', lat: 42, lon: -80, within: 12, home: 'woods',
+    note: 'My flocks of billions darkened the skies over the great forests of eastern North America, from the Great Lakes to the Atlantic coast.' },
+  { id: 'pintaislandtortoise', name: 'Pinta Island Tortoise', emoji: '🐢', lat: 0.6, lon: -90.8, within: 7, home: 'island',
+    note: 'My island was one of the Galápagos, sitting right on the Equator in the Pacific Ocean, west of South America.' },
+  { id: 'pyreneanibex', name: 'Pyrenean Ibex', emoji: '🐐', lat: 42.7, lon: 0.5, within: 6, home: 'mountains',
+    note: 'I climbed the steep, rocky slopes of the mountains that stand between Spain and France.' },
+  { id: 'quagga', name: 'Quagga', emoji: '🦓', lat: -31.5, lon: 22, within: 9, home: 'plains',
+    note: 'My herds grazed the dry, open plains near the southern tip of Africa.' },
+  { id: 'thylacine', name: 'Thylacine (Tasmanian Tiger)', emoji: '🐯', lat: -42, lon: 146.5, within: 6, home: 'woods',
+    note: 'My last home was a big island just off the south-east corner of Australia.' },
+  { id: 'westernblackrhino', name: 'Western Black Rhino', emoji: '🦏', lat: 9, lon: 14, within: 10, home: 'savanna',
+    note: 'I browsed on the dry grasslands and savannas of western and central Africa. My very last home was the north of Cameroon.' },
+  { id: 'xercesbluebutterfly', name: 'Xerces Blue Butterfly', emoji: '🦋', lat: 37.7, lon: -122.4, within: 7, home: 'dunes',
+    note: 'I fluttered over the foggy sand dunes beside a famous bay on the Pacific coast of North America, where a great city grew up and covered my home.' },
+];
+
+// ---------- scene ----------
+const lowPower = matchMedia('(pointer: coarse)').matches || innerWidth < 800;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#1f150d');
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 15, 10);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.HemisphereLight(0xfff2dc, 0x3a2816, 1.1));
+const lamp = new THREE.DirectionalLight(0xffe8c4, 2.2); // a warm desk lamp
+lamp.position.set(-6, 14, 4);
+lamp.castShadow = true;
+lamp.shadow.mapSize.set(2048, 2048);
+Object.assign(lamp.shadow.camera, { left: -14, right: 14, top: 12, bottom: -12, near: 1, far: 40 });
+lamp.shadow.bias = -0.0005;
+scene.add(lamp);
+
+// ---------- the table ----------
+function woodCanvas() {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 1024;
+  const g = c.getContext('2d');
+  const planks = 8;
+  for (let p = 0; p < planks; p++) {
+    const y = p * 1024 / planks, tone = 60 + Math.random() * 18;
+    g.fillStyle = `rgb(${tone + 40}, ${tone + 12}, ${tone - 20})`;
+    g.fillRect(0, y, 1024, 1024 / planks);
+    for (let i = 0; i < 45; i++) { // grain
+      g.strokeStyle = `rgba(40, 22, 10, ${0.08 + Math.random() * 0.14})`;
+      g.lineWidth = 1 + Math.random() * 2;
+      const gy = y + Math.random() * 1024 / planks;
+      g.beginPath(); g.moveTo(0, gy);
+      g.bezierCurveTo(300, gy + rand(-6, 6), 700, gy + rand(-6, 6), 1024, gy + rand(-4, 4));
+      g.stroke();
+    }
+    g.fillStyle = 'rgba(20, 10, 4, 0.7)'; g.fillRect(0, y, 1024, 3); // the gap between planks
+  }
+  return c;
+}
+function rand(a, b) { return a + Math.random() * (b - a); }
+const woodTex = new THREE.CanvasTexture(woodCanvas());
+woodTex.colorSpace = THREE.SRGBColorSpace;
+woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
+woodTex.repeat.set(2, 2);
+woodTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const table = new THREE.Mesh(new THREE.PlaneGeometry(40, 28), new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.75 }));
+table.rotation.x = -Math.PI / 2;
+table.receiveShadow = true;
+scene.add(table);
+
+// ---------- the map ----------
+// an equirectangular world map from 75°N to 60°S, drawn on old paper
+// the map is as big as the screen allows (see fitMap): up to 20 m wide, its near edge clear of the bottle and block
+let MAP_W = 14, MAP_H = MAP_W * 135 / 360;
+const MAP_Z = -1.8, MAP_MAX = 20, MAP_NEAR_LIMIT = 2.6;
+const LAT_TOP = 75, LAT_SPAN = 135;
+const toMap = (lat, lon) => new THREE.Vector3(lon / 360 * MAP_W, 0, MAP_Z + ((LAT_TOP - lat) / LAT_SPAN - 0.5) * MAP_H);
+const fromMap = (x, z) => ({ lon: x / MAP_W * 360, lat: LAT_TOP - ((z - MAP_Z) / MAP_H + 0.5) * LAT_SPAN });
+const onMap = (x, z) => Math.abs(x) <= MAP_W / 2 && Math.abs(z - MAP_Z) <= MAP_H / 2;
+
+// the map itself is drawn by worldmap.js (shared with the home page's menu)
+const mapTex = new THREE.CanvasTexture(WorldMap.canvas(3072));
+mapTex.colorSpace = THREE.SRGBColorSpace;
+mapTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const map = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: mapTex, roughness: 0.92 })); // sized by fitMap
+map.rotation.x = -Math.PI / 2;
+map.position.set(0, 0.01, MAP_Z);
+// the biggest map that still fits on this screen: all four corners in view
+function fitMap() {
+  camera.updateMatrixWorld();
+  const fits = w => {
+    const h = w * LAT_SPAN / 360;
+    if (MAP_Z + h / 2 > MAP_NEAR_LIMIT) return false;
+    return [[-w / 2, MAP_Z - h / 2], [w / 2, MAP_Z - h / 2], [-w / 2, MAP_Z + h / 2], [w / 2, MAP_Z + h / 2]]
+      .every(([x, z]) => { const p = new THREE.Vector3(x, 0, z).project(camera); return Math.abs(p.x) < 0.97 && Math.abs(p.y) < 0.97; });
+  };
+  let lo = 6, hi = MAP_MAX;
+  if (fits(hi)) lo = hi;
+  else for (let k = 0; k < 20; k++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+  MAP_W = lo; MAP_H = MAP_W * LAT_SPAN / 360;
+  map.scale.set(MAP_W, MAP_H, 1);
+  for (const h of homes) h.g.position.copy(toMap(h.lat, h.lon)).setY(0.02); // habitats move with the map
+}
+map.receiveShadow = true;
+scene.add(map);
+
+// ---------- little habitats that rise out of the map where each animal lived ----------
+const HOME_LOOKS = {
+  woods:       { ground: 0x5f8a3a, trees: 9, tree: 'round', leaf: 0x3f7a2e },
+  cloudforest: { ground: 0x3f7a3a, trees: 8, tree: 'cone', leaf: 0x2c5e2c, mist: true },
+  swamp:       { ground: 0x3b5a4a, water: 0x2f5560, trees: 6, tree: 'round', leaf: 0x46622f },
+  heath:       { ground: 0x8a8a4e, bushes: 10, bush: 0x6b7a3a },
+  dunes:       { ground: 0xe2cc92, dunes: 4, bushes: 3, bush: 0x8fa05a },
+  island:      { sea: 0x4f8fb0, ground: 0x6f9a48, sand: 0xe6d6a0, trees: 3, tree: 'round', leaf: 0x3f7a2e },
+  cay:         { sea: 0x56a8c4, sand: 0xeadcae, bushes: 3, bush: 0x7a9a4a, small: true },
+  mountains:   { ground: 0x7a8a5a, peaks: 3 },
+  plains:      { ground: 0xc9b06a, bushes: 5, bush: 0x8a8a4a },
+  savanna:     { ground: 0xc8aa62, trees: 3, tree: 'flat', leaf: 0x6b7a35, bushes: 3, bush: 0x8a8a4a },
+  rocks:       { ground: 0x7d8a64, rocks: 6, bushes: 4, bush: 0x5a6a3a },
+};
+const homes = [];
+function makeHome(kind, at, lat, lon) {
+  const L = HOME_LOOKS[kind], g = new THREE.Group(), R = 0.42;
+  const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 });
+  const disc = (r, c, y = 0) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.05, 0.05, 28), mat(c)); m.position.y = y; m.receiveShadow = true; g.add(m); return m; };
+  const spot = (r = R * 0.8) => { const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r; return [Math.cos(a) * d, Math.sin(a) * d]; };
+  let land = R;
+  if (L.sea) { disc(R, L.sea); land = L.small ? R * 0.35 : R * 0.6; disc(land, L.sand, 0.03); if (L.ground) disc(land * 0.75, L.ground, 0.05); }
+  else disc(R, L.ground);
+  if (L.water) for (let k = 0; k < 3; k++) { const [x, z] = spot(); const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.055, 16), mat(L.water)); p.position.set(x, 0.01, z); g.add(p); }
+  const top = L.sea ? 0.08 : 0.03;
+  for (let k = 0; k < (L.trees || 0); k++) {
+    const [x, z] = spot(land * 0.75), h = rand(0.14, 0.24);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, h, 6), mat(0x5a3d22)); trunk.position.set(x, top + h / 2, z);
+    let crown;
+    if (L.tree === 'cone') { crown = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 8), mat(L.leaf)); crown.position.set(x, top + h + 0.05, z); }
+    else if (L.tree === 'flat') { crown = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 6), mat(L.leaf)); crown.scale.y = 0.35; crown.position.set(x, top + h, z); }
+    else { crown = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), mat(L.leaf)); crown.position.set(x, top + h + 0.02, z); }
+    trunk.castShadow = crown.castShadow = true;
+    g.add(trunk, crown);
+  }
+  for (let k = 0; k < (L.bushes || 0); k++) { const [x, z] = spot(land * 0.8); const b = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), mat(L.bush)); b.position.set(x, top + 0.02, z); b.castShadow = true; g.add(b); }
+  for (let k = 0; k < (L.dunes || 0); k++) { const [x, z] = spot(); const d = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 8), mat(L.ground)); d.scale.set(1.4, 0.35, 0.8); d.rotation.y = rand(0, 3); d.position.set(x, 0.03, z); g.add(d); }
+  for (let k = 0; k < (L.rocks || 0); k++) { const [x, z] = spot(); const r = new THREE.Mesh(new THREE.DodecahedronGeometry(rand(0.03, 0.06), 0), mat(0x8c8a84)); r.position.set(x, 0.05, z); r.castShadow = true; g.add(r); }
+  for (let k = 0; k < (L.peaks || 0); k++) {
+    const [x, z] = spot(R * 0.5), h = rand(0.3, 0.45);
+    const peak = new THREE.Mesh(new THREE.ConeGeometry(0.16, h, 7), mat(0x8e8a82)); peak.position.set(x, h / 2, z); peak.castShadow = true;
+    const snow = new THREE.Mesh(new THREE.ConeGeometry(0.16 * 0.3, h * 0.3, 7), mat(0xf4f4f0)); snow.position.set(x, h * 0.86, z);
+    g.add(peak, snow);
+  }
+  if (L.mist) for (let k = 0; k < 3; k++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.4, depthWrite: false }));
+    const [x, z] = spot(); m.scale.set(1.6, 0.4, 1); m.position.set(x, 0.3, z); g.add(m);
+  }
+  g.position.copy(at).setY(0.02);
+  g.scale.set(1, 0.01, 1);
+  scene.add(g);
+  homes.push({ g, t: 0, lat, lon });
+  return g;
+}
+
+// ---------- on the table: the animal's glass block, and the bottle ----------
+const CUBE_HOME = new THREE.Vector3(4.2, 0, 3.3), BOTTLE_HOME = new THREE.Vector3(-4.2, 0, 3.4);
+const CUBE = 0.5; // smaller than in the other worlds, to fit the map
+const cube = new THREE.Group();
+const boxGeo = new RoundedBoxGeometry(CUBE, CUBE, CUBE, 4, 0.03);
+const back = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.BackSide, depthWrite: false, roughness: 0.2 }));
+back.castShadow = true;
+const art = new THREE.Sprite(new THREE.SpriteMaterial({ alphaTest: 0.1, toneMapped: false }));
+art.scale.setScalar(CUBE * 0.78);
+const front = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false, roughness: 0.05 }));
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x8a7f70, transparent: true, opacity: 0.8 });
+const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(CUBE, CUBE, CUBE)), edgeMat);
+back.renderOrder = 0; art.renderOrder = 1; front.renderOrder = 2; edges.renderOrder = 2;
+cube.add(back, art, front, edges);
+cube.visible = false;
+scene.add(cube);
+
+// a green glass bottle with a cork and a rolled note inside, lying on its side
+const bottle = new THREE.Group();
+const bottleParts = new THREE.Group(); // pivots at the bottom of the bottle
+{
+  const glass = new THREE.MeshStandardMaterial({ color: 0x5fb38a, roughness: 0.08, transparent: true, opacity: 0.5, depthWrite: false });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.46, 20), glass); body.position.y = 0.23;
+  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), glass); shoulder.position.y = 0.46;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.16, 12), glass); neck.position.y = 0.62;
+  bottleParts.add(body, shoulder, neck);
+}
+const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.046, 0.08, 12), new THREE.MeshStandardMaterial({ color: 0xa8763e, roughness: 0.9 }));
+const note = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.32, 12), new THREE.MeshStandardMaterial({ color: 0xf0e2bd, roughness: 0.9 }));
+bottleParts.add(note);
+bottle.add(bottleParts, cork);
+bottle.traverse(o => { if (o.isMesh) o.castShadow = true; });
+bottle.visible = false;
+scene.add(bottle);
+const BOTTLE = { state: 'closed', t: 0 };
+function resetBottle() {
+  BOTTLE.state = 'closed'; BOTTLE.t = 0;
+  bottle.position.copy(BOTTLE_HOME);
+  bottleParts.rotation.set(0, 0, Math.PI / 2); // lying on its side, neck pointing left
+  bottleParts.position.set(0, 0.13, 0);
+  note.position.set(0, 0.25, 0); note.scale.set(1, 1, 1);
+  cork.position.set(-0.77, 0.13, 0); cork.rotation.set(0, 0, Math.PI / 2);
+}
+// the opening: it rolls upright, the cork pops out and lands on the table, and the note slides up out of the neck
+function updateBottle(dt) {
+  if (BOTTLE.state !== 'opening') return;
+  BOTTLE.t += dt;
+  const t = BOTTLE.t;
+  const up = THREE.MathUtils.smoothstep(t, 0, 0.6);
+  bottleParts.rotation.z = Math.PI / 2 * (1 - up);
+  bottleParts.position.y = 0.13 * (1 - up);
+  // cork: rides along in the neck as the bottle stands up, then pops
+  const neckTop = new THREE.Vector3(0, 0.74, 0).applyEuler(bottleParts.rotation).add(bottleParts.position);
+  if (t < 0.7) { cork.position.copy(neckTop); cork.rotation.set(0, 0, bottleParts.rotation.z); }
+  else {
+    const f = Math.min(1, (t - 0.7) / 0.7); // flies up and off to the side, tumbling, and lands on the table
+    cork.position.set(0.05 + 0.5 * f, 0.74 + 0.9 * f - 1.6 * f * f + 0.04 * f, 0.15 * f);
+    cork.position.y = Math.max(0.04, cork.position.y);
+    cork.rotation.set(f * 6, 0, f * 4 + (f === 1 ? Math.PI / 2 - 4 : 0));
+  }
+  // the note slides up out of the neck and unrolls a little
+  const n = THREE.MathUtils.smoothstep(t, 0.9, 1.6);
+  note.position.y = 0.25 + 0.6 * n;
+  note.scale.set(1 + 2.2 * n, 1, 1 - 0.6 * n);
+  if (t > 1.9) { BOTTLE.state = 'open'; showNote(); }
+}
+
+// ---------- the animal being searched for ----------
+let animal = null;
+const artTextures = {};
+const CUBE_REST = () => CUBE_HOME.clone().setY(CUBE / 2);
+function choose(id) {
+  animal = ANIMALS.find(a => a.id === id);
+  animal.short = animal.name.split(' (')[0];
+  if (!artTextures[id]) { artTextures[id] = Skeletons.texture(THREE, animal.name); artTextures[id].colorSpace = THREE.SRGBColorSpace; }
+  art.material.map = artTextures[id]; art.material.needsUpdate = true;
+  cube.position.copy(CUBE_REST()); cube.visible = true; cube.scale.setScalar(0.01);
+  CUBE_STATE.mode = 'appearing'; CUBE_STATE.t = 0;
+  resetBottle(); bottle.visible = true;
+  document.getElementById('what').innerHTML = `🗺️ Where did the <b>${animal.emoji} ${animal.short}</b> live?`;
+  toast('Click the bottle for a clue, then drag the block onto the map.');
+}
+
+// ---------- pop-ups ----------
+WorldUI.init('The Lost Map');
+function showPicker() {
+  WorldUI.show(`
+    <h2>📓 Which animal?</h2>
+    <p class="sub">The Lost Map</p>
+    <p>Pick an animal. Its glass block will appear on the table beside a bottle. Open the bottle for a clue, then drag the block
+       onto the map, to the place where it once lived.</p>
+    <ul>${ANIMALS.map(a => `<li><button data-pick="${a.id}"><span class="emoji">${a.emoji}</span>${a.name}` +
+      (Found.has(a.id, 'habitat') ? '<span class="go done">found ✓</span>' : '<span class="go">choose →</span>') + '</button></li>').join('')}</ul>`);
+}
+function showNote() {
+  WorldUI.show(`
+    <h2>📜 A note in a bottle</h2>
+    <p class="sub">A clue to where the ${animal.short} lived</p>
+    <p class="note">“${animal.note}”</p>
+    <p>Now drag the ${animal.short}'s glass block onto the map, to the place where it lived.</p>
+    <div class="actions"><button class="btn primary" data-close>Got it</button></div>`);
+}
+function showFound(a) {
+  WorldUI.show(`
+    <h2>${a.emoji} ${a.name}</h2>
+    <p class="sub">You found where it lived</p>
+    <div class="answer"><b>Where did it live?</b>${QA.ANIMALS[a.id].habitat}</div>
+    <p>“${a.note}”</p>
+    <p class="congrats">🎉 Congratulations! You found where the ${a.short} lived.</p>
+    ${WorldUI.progress(a.id)}
+    <div class="actions">
+      <a class="btn primary" href="${Found.link(a.id + '.html#questions')}" data-open="${a.id}.html">Learn more about this animal →</a>
+      <button class="btn" data-picker>Pick another animal</button>
+    </div>`);
+}
+document.getElementById('book').addEventListener('click', showPicker);
+document.addEventListener('click', e => {
+  const pick = e.target.closest('#worldPop [data-pick]');
+  if (pick) { WorldUI.close(); choose(pick.dataset.pick); return; }
+  if (e.target.closest('#worldPop [data-picker]')) showPicker();
+});
+let toastTimer = 0;
+function toast(text) { const t = document.getElementById('toast'); t.textContent = text; t.classList.add('show'); toastTimer = 3.5; }
+
+// ---------- dragging the block onto the map ----------
+const CUBE_STATE = { mode: 'off', t: 0, from: new THREE.Vector3(), to: new THREE.Vector3() };
+// while carried, the block hovers straight above the point on the map under the pointer (its shadow marks the spot)
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tablePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), carry = new THREE.Vector3();
+const CARRY_HEIGHT = 0.6;
+const COLD = new THREE.Color(0x8a7f70), HOT = new THREE.Color(0xffa040);
+function aimAt(e) { ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); }
+const hits = obj => ray.intersectObject(obj, true).length > 0;
+// how far a spot on the map is from where the animal lived, in degrees (east-west wraps round the world)
+function degreesAway(x, z) {
+  const { lat, lon } = fromMap(x, z);
+  let dLon = Math.abs(lon - animal.lon); if (dLon > 180) dLon = 360 - dLon;
+  return Math.hypot(dLon * Math.cos((lat + animal.lat) / 2 * Math.PI / 180), lat - animal.lat);
+}
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (WorldUI.isBusy() || !animal) return;
+  aimAt(e);
+  if (bottle.visible && hits(bottle)) { // open the bottle, or read the note again
+    if (BOTTLE.state === 'closed') { BOTTLE.state = 'opening'; BOTTLE.t = 0; }
+    else if (BOTTLE.state === 'open') showNote();
+    return;
+  }
+  if (cube.visible && CUBE_STATE.mode === 'resting' && hits(cube)) {
+    CUBE_STATE.mode = 'dragging';
+    renderer.domElement.setPointerCapture(e.pointerId);
+    renderer.domElement.classList.add('grabbing');
+  }
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  aimAt(e);
+  if (CUBE_STATE.mode === 'dragging') {
+    if (ray.ray.intersectPlane(tablePlane, carry)) cube.position.set(carry.x, CARRY_HEIGHT, carry.z);
+    return;
+  }
+  const over = !WorldUI.isBusy() && animal && ((bottle.visible && hits(bottle)) || (cube.visible && CUBE_STATE.mode === 'resting' && hits(cube)));
+  renderer.domElement.classList.toggle('grab', !!over && hits(cube));
+  renderer.domElement.classList.toggle('clickable', !!over && !hits(cube));
+});
+renderer.domElement.addEventListener('pointerup', () => {
+  if (CUBE_STATE.mode !== 'dragging') return;
+  renderer.domElement.classList.remove('grabbing');
+  const { x, z } = cube.position;
+  if (onMap(x, z) && degreesAway(x, z) <= animal.within) { // right!
+    const spot = toMap(animal.lat, animal.lon);
+    Object.assign(CUBE_STATE, { mode: 'landing', t: 0 });
+    CUBE_STATE.from.copy(cube.position); CUBE_STATE.to.copy(spot).setY(CUBE / 2 + 0.05);
+    Found.add(animal.id, 'habitat'); // its page now shows the answer to "Where did it live?"
+    makeHome(animal.home, spot, animal.lat, animal.lon);
+    const found = animal;
+    animal = null;
+    document.getElementById('what').textContent = '🗺️ Choose an animal';
+    setTimeout(() => { bottle.visible = false; showFound(found); }, 1600);
+    return;
+  }
+  // wrong: back to the table, with a nudge in the right direction
+  if (onMap(x, z)) {
+    const { lat, lon } = fromMap(x, z);
+    let dLon = animal.lon - lon; if (dLon > 180) dLon -= 360; if (dLon < -180) dLon += 360;
+    const dLat = animal.lat - lat;
+    const way = Math.abs(dLat) > Math.abs(dLon) * 0.8 ? (dLat > 0 ? 'north' : 'south') : (dLon > 0 ? 'east' : 'west');
+    toast(`Not here. Read the note again, and try further ${way}.`);
+  } else toast('Drop the block onto the map.');
+  Object.assign(CUBE_STATE, { mode: 'returning', t: 0 });
+  CUBE_STATE.from.copy(cube.position); CUBE_STATE.to.copy(CUBE_REST());
+});
+
+function updateCube(dt, t) {
+  const S = CUBE_STATE;
+  S.t += dt;
+  if (S.mode === 'appearing') { const k = Math.min(1, S.t / 0.5); cube.scale.setScalar(0.01 + 0.99 * k * (1 + Math.sin(k * Math.PI) * 0.15)); if (k >= 1) { S.mode = 'resting'; cube.scale.setScalar(1); } }
+  if (S.mode === 'resting') cube.position.y = CUBE / 2 + Math.sin(t * 2) * 0.02;
+  if (S.mode === 'returning' || S.mode === 'landing') {
+    const k = Math.min(1, S.t / 0.6), e = k * k * (3 - 2 * k);
+    cube.position.lerpVectors(S.from, S.to, e);
+    cube.position.y += Math.sin(k * Math.PI) * 0.6; // a little arc through the air
+    if (k >= 1) {
+      if (S.mode === 'returning') S.mode = 'resting';
+      else { S.mode = 'sinking'; S.t = 0; }
+    }
+  }
+  if (S.mode === 'sinking') { // settles into its new home and shrinks away into it
+    const k = Math.min(1, S.t / 1.0);
+    cube.scale.setScalar(Math.max(0.01, 1 - k));
+    if (k >= 1) { S.mode = 'off'; cube.visible = false; cube.scale.setScalar(1); }
+  }
+  // hot and cold: the block's edges glow warmer the closer it is to where the animal lived
+  if (S.mode === 'dragging' && animal) {
+    const near = onMap(cube.position.x, cube.position.z) ? THREE.MathUtils.clamp(1 - degreesAway(cube.position.x, cube.position.z) / 60, 0, 1) : 0;
+    edgeMat.color.copy(COLD).lerp(HOT, near * near);
+  } else edgeMat.color.copy(COLD);
+  cube.rotation.y = S.mode === 'dragging' ? Math.sin(t * 3) * 0.15 : 0;
+  for (const h of homes) { if (h.t < 1) { h.t = Math.min(1, h.t + dt / 0.9); h.g.scale.set(1, Math.max(0.01, h.t * (1 + Math.sin(h.t * Math.PI) * 0.2)), 1); } }
+}
+
+// the habitats already found stay on the map
+fitMap();
+for (const a of ANIMALS) if (Found.has(a.id, 'habitat')) { const h = makeHome(a.home, toMap(a.lat, a.lon), a.lat, a.lon); homes.at(-1).t = 1; h.scale.set(1, 1, 1); }
+setTimeout(showPicker, 600); // ask which animal when you arrive
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+let time = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 1 / 30);
+  time += dt;
+  updateBottle(dt);
+  updateCube(dt, time);
+  if (toastTimer > 0) { toastTimer -= dt; if (toastTimer <= 0) document.getElementById('toast').classList.remove('show'); }
+  renderer.render(scene, camera);
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  fitMap();
+});
+</script>
+</body>
+</html>

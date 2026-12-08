@@ -14,7 +14,8 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #3a3a3a; color: var(--ink);
     font-family: "Georgia", serif; }
-  canvas { display: block; touch-action: none; filter: grayscale(1) contrast(1.08); }
+  /* the field is drained of color in its shaders (see greyOut and the grass), so revived grass can show green */
+  canvas { display: block; touch-action: none; filter: contrast(1.08); }
   #tip, #card { filter: grayscale(1); }
 
   button { font: 600 13px ui-monospace, Menlo, Consolas, monospace; padding: 8px 12px; border: 1.5px solid var(--ink);
@@ -110,8 +111,8 @@
     border: 1.5px solid #f2efe8; border-radius: 10px; box-shadow: 6px 6px 0 #f2efe8; }
   .menu-panel h2 { margin: 0; font-size: 26px; }
   .menu-panel > p { margin: 6px 0 20px; color: #b8b2a8; font-size: 16px; }
-  .locations { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  @media (max-width: 520px) { .locations { grid-template-columns: 1fr; } }
+  .locations { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 620px) { .locations { grid-template-columns: 1fr; } }
   .loc { display: grid; gap: 4px; padding: 0 0 14px; text-align: left; overflow: hidden; background: #1d1d1d; color: #f2efe8;
     border-color: #6b6b6b; border-radius: 8px; font-weight: 400; }
   .loc:hover, .loc:focus-visible { background: #1d1d1d; color: #f2efe8; border-color: #f2efe8; transform: translateY(-2px); }
@@ -123,15 +124,18 @@
   .loc-art.grass:not([style]) { background:
       repeating-linear-gradient(100deg, transparent 0 5px, rgba(0, 0, 0, 0.25) 5px 7px),
       linear-gradient(#cfcfcf 0 30%, #6d6d6d 30% 100%); }
-  .loc-art.water { background:
-      radial-gradient(ellipse 60% 18% at 30% 40%, rgba(255, 255, 255, 0.35), transparent 70%),
-      radial-gradient(ellipse 50% 14% at 70% 72%, rgba(255, 255, 255, 0.25), transparent 70%),
-      repeating-linear-gradient(170deg, #3d3d3d 0 9px, #555 9px 13px); }
+  .loc-art.lostmap { background: #cfc4ad center / cover no-repeat; } /* the map itself is drawn in by the script */
+  .loc-art.darkgrass, .loc-art.darkwater { background: #000; } /* a world in the dark */
+  .loc-art.beach { background: url(sandburial-menu.jpg) center / cover no-repeat; } /* a screenshot of beach.html: the calendar in the sand */
+  .loc-art.water { background: url(waterland-menu.jpg) center / cover no-repeat; } /* a screenshot of waterland.html */
   .menu-close { margin-top: 18px; background: transparent; color: #b8b2a8; border-color: #6b6b6b; }
   .menu-close:hover { background: #f2efe8; color: #111; }
 </style>
 <script src="found.js"></script>
 <script src="questions.js"></script>
+<script src="animalart.js"></script>
+<script src="skeletons.js"></script>
+<script src="worldmap.js"></script>
 <script type="importmap">
 { "imports": {
   "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
@@ -187,12 +191,32 @@
         <button class="loc" data-loc="grassland">
           <span class="loc-art grass"></span>
           <strong>Grassland</strong>
-          <span>Open plains and meadows, in 3D</span>
+          <span>Open plains and meadows</span>
         </button>
         <button class="loc" data-loc="water">
           <span class="loc-art water"></span>
           <strong>Water</strong>
-          <span>Open sea and gentle waves, in 3D</span>
+          <span>Open sea and gentle waves</span>
+        </button>
+        <button class="loc" data-loc="beach">
+          <span class="loc-art beach"></span>
+          <strong>Sand Burial</strong>
+          <span>Warm sand and a calendar</span>
+        </button>
+        <button class="loc" data-loc="darkgrass">
+          <span class="loc-art darkgrass"></span>
+          <strong>Midnight Meadow</strong>
+          <span>A meadow at night, searched by flashlight</span>
+        </button>
+        <button class="loc" data-loc="darkwater">
+          <span class="loc-art darkwater"></span>
+          <strong>Black Tide</strong>
+          <span>The sea at night, searched by lighthouse</span>
+        </button>
+        <button class="loc" data-loc="lostmap">
+          <span class="loc-art lostmap"></span>
+          <strong>The Lost Map</strong>
+          <span>An old map, a bottle and a clue</span>
         </button>
       </div>
       <button class="menu-close">Cancel</button>
@@ -337,7 +361,8 @@ const ROLL_TIME = 0.42;   // seconds to tip over one edge
 const SETTLE_TIME = 0.18; // little rock back after landing
 const FLEE_RADIUS = 3;    // how close the cursor gets (in block widths) before a block runs
 const FLEE_SPEEDUP = 0.5; // a scared block tips over in half the time, still slower than a mouse
-const EDGE = new THREE.Color(0x8a7f70);
+const EDGE = new THREE.Color(0x818181);
+const ALIVE_EDGE = new THREE.Color(0x7bd66b); // a fully unlocked animal's block
 const ACCENT = new THREE.Color(0xffffff);
 const UP = new THREE.Vector3(0, 1, 0);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -454,6 +479,51 @@ function stepGrass(dt, pushers) {
   }
 }
 
+// ---------- the green trail of an animal that's back ----------
+// Once every clue about an animal has been found, it's unlocked: as its block rolls across the field, the grass
+// it passes over comes back to life, green again, and stays that way. The revived grass is remembered between visits.
+const REVIVE_RADIUS = 0.8;  // meters around the block
+const REVIVE_SPEED = 2.5;   // how fast the grass greens up under it (fully green in well under a second)
+const FIELD_KEY = 'revivedField';
+const isAlive = b => (b.alive ??= QA.progress(QA.idOf(b.data.name)).done);
+let fieldChanged = false, saveTimer = 0;
+function reviveTrails(dt) {
+  for (const b of active()) {
+    if (!isAlive(b)) continue;
+    const { x, z } = b.group.position;
+    const i0 = Math.max(0, Math.floor((x - REVIVE_RADIUS - minX) / cellW)), i1 = Math.min(SIM_NX - 1, Math.floor((x + REVIVE_RADIUS - minX) / cellW));
+    const j0 = Math.max(0, Math.floor((z - REVIVE_RADIUS - minZ) / cellD)), j1 = Math.min(SIM_NZ - 1, Math.floor((z + REVIVE_RADIUS - minZ) / cellD));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const d = Math.hypot(minX + (i + 0.5) * cellW - x, minZ + (j + 0.5) * cellD - z);
+      if (d > REVIVE_RADIUS) continue;
+      const k = j * SIM_NX + i, f = 1 - d / REVIVE_RADIUS;
+      if (death[k] > 0) { death[k] = Math.max(0, death[k] - REVIVE_SPEED * f * f * (3 - 2 * f) * dt); fieldChanged = true; }
+    }
+  }
+  // remember it every few seconds
+  saveTimer -= dt;
+  if (fieldChanged && saveTimer <= 0) { saveTimer = 3; saveField(); }
+}
+function saveField() {
+  fieldChanged = false;
+  try {
+    const bytes = new Uint8Array(cells);
+    for (let k = 0; k < cells; k++) bytes[k] = Math.round(death[k] * 255);
+    let bin = ''; for (let k = 0; k < cells; k += 8192) bin += String.fromCharCode(...bytes.subarray(k, k + 8192));
+    localStorage.setItem(FIELD_KEY, btoa(bin));
+  } catch (e) {}
+}
+addEventListener('pagehide', () => { if (fieldChanged) saveField(); }); // and once more on the way out
+function loadRevivedField() {
+  try {
+    const saved = localStorage.getItem(FIELD_KEY);
+    if (!saved) return;
+    const bin = atob(saved);
+    if (bin.length !== cells) return; // saved from a differently sized field
+    for (let k = 0; k < cells; k++) death[k] = bin.charCodeAt(k) / 255;
+  } catch (e) {}
+}
+
 // ---------- dying grass (same as grass.html) ----------
 // Wherever the cursor touches, the grass (and the soil under it) dies: it drains to grayscale and wilts.
 // Each spot remembers when it was last touched; 3 seconds later it starts growing back.
@@ -461,7 +531,8 @@ const DIE_RADIUS = 0.9;   // meters around the cursor
 const DIE_SPEED = 3.5;    // how fast it dies under the cursor (fully dead in under half a second)
 const REGROW_DELAY = 3;   // seconds after the last touch before it grows back
 const REGROW_TIME = 1.5;  // seconds to fully recover
-const death = new Float32Array(cells).fill(1); // 0 = alive, 1 = dead: the whole field starts (and stays) dead
+const death = new Float32Array(cells).fill(1); // 0 = alive, 1 = dead: the field starts dead, except where revived animals have been
+loadRevivedField();
 const regrowTimer = new Float32Array(cells);
 
 function updateDeath(dt, touch) {
@@ -535,7 +606,7 @@ ground.material.onBeforeCompile = shader => {
     .replace('#include <common>', '#include <common>\nuniform sampler2D uSim;\nuniform vec2 uFieldMin;\nuniform vec2 uFieldSize;\nvarying vec2 vGroundXZ;\nvarying vec4 vTextClip;\n' + CARVE_GLSL)
     .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
       vec2 guv = (vGroundXZ - uFieldMin) / uFieldSize;
-      float dead = all(greaterThan(guv, vec2(0.0))) && all(lessThan(guv, vec2(1.0))) ? texture2D(uSim, guv).z : 0.0;
+      float dead = all(greaterThan(guv, vec2(0.0))) && all(lessThan(guv, vec2(1.0))) ? texture2D(uSim, guv).z : 1.0; // beyond the field: dead
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), dead);
       vec2 tuv = vTextClip.xy / vTextClip.w * 0.5 + 0.5;
       if (onScreen(tuv)) {
@@ -553,7 +624,9 @@ ground.material.onBeforeCompile = shader => {
         diffuseColor.rgb = mix(diffuseColor.rgb, dirt, m);
         diffuseColor.rgb *= 1.0 - 0.8 * max(d, 0.0);
         diffuseColor.rgb += vec3(0.32) * max(-d, 0.0) * (0.6 + 0.4 * grain);
-      }`);
+      }`)
+    // dead soil stays fully grey even under the warm sunlight; living soil keeps its color
+    .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722))), dead);');
 };
 
 const BEND_DECLS = /* glsl */`
@@ -569,6 +642,7 @@ const BEND_DECLS = /* glsl */`
   attribute vec2 aLean;     // natural resting lean
   attribute float aTint;
   varying vec3 vGrass;
+  varying float vDead;
 `;
 
 // Bends each blade along a circular arc so it keeps its length. Total bend = resting lean + spring sim.
@@ -613,6 +687,7 @@ const BEND_BODY = flower => /* glsl */`
   vGrass = mix(rootCol, tipCol, smoothstep(0.0, 1.0, s));
   `}
   vGrass = mix(vGrass, vec3(dot(vGrass, vec3(0.2126, 0.7152, 0.0722))), dead); // dead = grayscale
+  vDead = dead;
 `;
 
 function makeBendMaterial(flower) {
@@ -624,8 +699,10 @@ function makeBendMaterial(flower) {
       .replace('#include <beginnormal_vertex>', BEND_BODY(flower))
       .replace('#include <begin_vertex>', 'vec3 transformed = gPos;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;\nvarying float vDead;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vGrass;')
+      // dead grass stays fully grey even under the warm sunlight; living grass is green
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722))), vDead);')
       // both sides of a blade catch light the same way
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
   };
@@ -763,380 +840,25 @@ plantField(flowerGeometry(), lowPower ? 1500 : 3200, i => {
 // ---------- blocks ----------
 const boxGeo = new RoundedBoxGeometry(S * 0.92, S * 0.92, S * 0.92, 4, 0.06);
 const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(S * 0.92, S * 0.92, S * 0.92));
+// draws a material in shades of grey, whatever color the light gives it
+function greyOut(mat) {
+  mat.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>',
+      '#include <dithering_fragment>\ngl_FragColor.rgb = vec3(dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722)));');
+  };
+  mat.customProgramCacheKey = () => 'grey';
+  return mat;
+}
 const backMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.BackSide, depthWrite: false, roughness: 0.2 });
 const frontMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false, roughness: 0.05, metalness: 0.1 });
+greyOut(backMat); greyOut(frontMat);
 
 // ---------- skeletons ----------
-// Every animal in a box is just bones now, drawn on a canvas facing right.
-const SKELETONS = {
-  'Xerces Blue Butterfly': { type: 'butterfly' },
-  'Golden Toad': { type: 'frog' },
-  'Bramble Cay Melomys': { type: 'quad', leg: 0.5, skull: 36, snout: 0.5, tail: 62, neckUp: 0.6, chest: 0.6 },
-  'Carolina Parakeet': { type: 'bird', tilt: 0.75, legs: 0.7, R: 15, beak: [1.0, 1.4, 0.9], tail: 1.6 },
-  'Passenger Pigeon': { type: 'bird', tilt: 0.25, legs: 0.8, R: 12, beak: [1.0, 0.6, 0.1], tail: 1.4 },
-  'Heath Hen': { type: 'bird', tilt: 0.2, legs: 1, R: 13, beak: [0.9, 0.9, 0.35], body: 1.1 },
-  'Laughing Owl': { type: 'bird', tilt: 1.1, legs: 0.8, R: 22, beak: [0.6, 1.0, 0.6], neck: 0.6 },
-  'Ivory-billed Woodpecker': { type: 'bird', tilt: 0.9, legs: 0.7, R: 15, beak: [2.4, 0.7, 0], tail: 1.4 },
-  'Great Auk': { type: 'bird', tilt: 1.25, legs: 0.55, R: 15, beak: [1.4, 1.8, 0.4], body: 1.15 },
-  'Dodo': { type: 'bird', tilt: 0.35, legs: 0.7, R: 20, beak: [1.8, 1.4, 0.75], body: 1.3, neck: 0.8 },
-  'Pinta Island Tortoise': { type: 'tortoise' },
-  'Baiji (Yangtze River Dolphin)': { type: 'dolphin' },
-  'Pyrenean Ibex': { type: 'quad', leg: 1, skull: 38, horns: 'ibex', tail: 15 },
-  'Quagga': { type: 'quad', leg: 1.05, skull: 60, snout: 0.4, tail: 45, neckUp: 1.3 },
-  'Thylacine (Tasmanian Tiger)': { type: 'quad', leg: 0.7, skull: 52, snout: 0.45, tail: 58, stiffTail: true },
-  'Japanese Sea Lion': { type: 'seal', upright: true },
-  'Caribbean Monk Seal': { type: 'seal' },
-  'Aurochs': { type: 'quad', leg: 0.95, skull: 46, horns: 'cow', tail: 55, hump: 6 },
-  "Steller's Sea Cow": { type: 'seacow' },
-  'Western Black Rhino': { type: 'quad', leg: 0.8, skull: 58, horns: 'rhino', tail: 30, hump: 4, heavy: true },
-  'Woolly Mammoth': { type: 'quad', leg: 1.0, skull: 42, dome: 1.9, tusks: true, tail: 25, hump: 22, neckUp: 0.3, heavy: true },
-};
+// Every animal in a box is just bones now; the drawings live in skeletons.js.
 
-const BONE = '#f2efe8', BONE_LINE = '#151515';
 
-function boneKit(ctx) {
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  const dot = (x, y, r, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
-  // a dark outline under a pale stroke
-  const two = (w, draw) => {
-    ctx.strokeStyle = BONE_LINE; ctx.lineWidth = w + 4; ctx.beginPath(); draw(); ctx.stroke();
-    ctx.strokeStyle = BONE; ctx.lineWidth = w; ctx.beginPath(); draw(); ctx.stroke();
-  };
-  const k = {
-    ctx,
-    // a long bone with knobbly ends
-    bone(x1, y1, x2, y2, w = 6) {
-      for (const [col, e] of [[BONE_LINE, 2], [BONE, 0]]) {
-        ctx.strokeStyle = col; ctx.lineWidth = w + e * 2;
-        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-        dot(x1, y1, w * 0.8 + e, col); dot(x2, y2, w * 0.8 + e, col);
-      }
-    },
-    chain(pts, w = 6) { for (let i = 1; i < pts.length; i++) k.bone(...pts[i - 1], ...pts[i], w); },
-    curve(x1, y1, cx, cy, x2, y2, w = 4) { two(w, () => { ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); }); },
-    // a solid bony shape (skull, pelvis, shell...)
-    shape(draw, line = 2.5) {
-      ctx.beginPath(); draw(ctx); ctx.closePath();
-      ctx.fillStyle = BONE; ctx.fill();
-      ctx.strokeStyle = BONE_LINE; ctx.lineWidth = line; ctx.stroke();
-    },
-    hole(x, y, rx, ry = rx) { ctx.fillStyle = BONE_LINE; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); },
-    seam(draw, w = 1.6) { ctx.strokeStyle = BONE_LINE; ctx.lineWidth = w; ctx.beginPath(); draw(ctx); ctx.stroke(); },
-    // n points along a quadratic curve, radius r0 -> r1
-    path(x0, y0, cx, cy, x1, y1, n, r0, r1) {
-      const pts = [];
-      for (let i = 0; i < n; i++) {
-        const t = i / (n - 1), u = 1 - t;
-        pts.push([u * u * x0 + 2 * u * t * cx + t * t * x1, u * u * y0 + 2 * u * t * cy + t * t * y1, r0 + (r1 - r0) * t]);
-      }
-      return pts;
-    },
-    // a column of vertebrae
-    vert(pts) {
-      for (const [x, y, r] of pts) dot(x, y, r + 1.8, BONE_LINE);
-      for (const [x, y, r] of pts) dot(x, y, r, BONE);
-      for (const [x, y, r] of pts) dot(x, y, r * 0.28, '#b9b5ac');
-    },
-    // ribs hanging off spine points, sweeping back as they go down
-    ribs(pts, len, w = 3.5, sweep = 1) {
-      for (const [x, y] of pts) k.curve(x, y, x + 14 * sweep, y + len * 0.55, x - 4 * sweep, y + len, w);
-    },
-    mirror(draw) { ctx.save(); ctx.translate(256, 0); ctx.scale(-1, 1); draw(); ctx.restore(); },
-    faint(draw, a = 0.55) { ctx.save(); ctx.globalAlpha = a; draw(); ctx.restore(); },
-  };
-  return k;
-}
-
-// a mammal skull seen from the side; (x, y) is the back of the skull where the neck joins
-function mammalSkull(k, x, y, len, o = {}) {
-  const h = len * (o.snout ?? 0.5), dome = o.dome ?? 1;
-  // lower jaw first, so the skull sits on top of it
-  k.shape(c => {
-    c.moveTo(x + len * 0.12, y + h * 0.45);
-    c.quadraticCurveTo(x + len * 0.2, y + h * 1.05, x + len * 0.35, y + h * 0.9);
-    c.lineTo(x + len * 0.92, y + h * 0.72);
-    c.lineTo(x + len * 0.93, y + h * 0.5);
-    c.lineTo(x + len * 0.3, y + h * 0.55);
-  });
-  k.shape(c => {
-    c.moveTo(x - 3, y - h * 0.15);
-    c.quadraticCurveTo(x + len * 0.18, y - h * 1.05 * dome, x + len * 0.5, y - h * 0.5 * (1 + (dome - 1) * 0.6));
-    c.quadraticCurveTo(x + len * 0.85, y - h * 0.3, x + len, y + h * 0.05);
-    c.lineTo(x + len * 0.97, y + h * 0.45);
-    c.quadraticCurveTo(x + len * 0.55, y + h * 0.42, x + len * 0.25, y + h * 0.55);
-    c.quadraticCurveTo(x + 2, y + h * 0.5, x - 3, y - h * 0.15);
-  });
-  // teeth
-  k.seam(c => {
-    for (let i = 0; i < 7; i++) {
-      const tx = x + len * (0.35 + i * 0.09);
-      c.moveTo(tx, y + h * 0.45); c.lineTo(tx, y + h * 0.58);
-    }
-  }, 1.4);
-  k.hole(x + len * 0.36, y - h * 0.12, len * 0.1, len * 0.085);  // eye socket
-  k.hole(x + len * 0.93, y + h * 0.12, len * 0.035, len * 0.05); // nose
-  k.hole(x + len * 0.1, y + h * 0.18, len * 0.04);              // ear
-}
-
-function drawQuad(k, p) {
-  const G = 224;
-  const leg = p.leg ?? 1;
-  const bodyY = G - 108 * leg;
-  const hx = 62, hy = bodyY + (p.hump ? p.hump * 0.3 : 0);
-  const sx = 168, sy = bodyY - (p.hump ?? 0);
-  const L1 = G - hy, L2 = G - sy;
-  const w = p.heavy ? 7.5 : 6;
-  const hind = dx => k.chain([[hx + dx, hy], [hx + 16 + dx, hy + L1 * 0.4], [hx - 2 + dx, hy + L1 * 0.74], [hx + 10 + dx, G]], w);
-  const front = dx => k.chain([[sx - 2 + dx, sy + 8], [sx + 4 + dx, sy + L2 * 0.45], [sx + dx, sy + L2 * 0.8], [sx + 10 + dx, G]], w);
-  k.faint(() => { hind(14); front(14); });
-
-  // tail
-  const tl = p.tail ?? 40;
-  const tail = p.stiffTail
-    ? k.path(hx - 6, hy + 2, hx - tl * 0.5, hy + 6, hx - tl * 0.9, hy + tl * 0.45, Math.max(4, Math.round(tl / 8)), 4, 1.8)
-    : k.path(hx - 6, hy + 2, hx - tl * 0.55, hy, hx - tl * 0.6, hy + tl * 0.85, Math.max(3, Math.round(tl / 8)), 4, 1.6);
-  k.vert(tail);
-
-  // backbone, arched a little
-  const spine = k.path(hx, hy, (hx + sx) / 2, Math.min(hy, sy) - 16, sx, sy, 13, 4.5, 5.5);
-  const chest = (p.chest ?? 0.5) * L2;
-  spine.slice(5, 12).forEach(([x, y], i) => k.ribs([[x, y]], chest * (0.55 + i * 0.07), p.heavy ? 4.5 : 3.5));
-  k.vert(spine);
-
-  // shoulder blade and hip bone
-  k.shape(c => { c.moveTo(sx - 18, sy - 6); c.lineTo(sx - 4, sy - 10); c.lineTo(sx + 2, sy + 14); c.lineTo(sx - 6, sy + 16); });
-  k.shape(c => { c.moveTo(hx - 14, hy - 8); c.quadraticCurveTo(hx + 6, hy - 14, hx + 16, hy - 4); c.lineTo(hx + 4, hy + 14); c.quadraticCurveTo(hx - 8, hy + 14, hx - 14, hy - 8); });
-  k.hole(hx + 1, hy + 3, 3.5);
-
-  // neck and head
-  const nu = p.neckUp ?? 1;
-  const bx = sx + 20, by = sy - 28 * nu;
-  k.vert(k.path(sx, sy, sx + 12, sy - 16 * nu, bx, by, 6, 5, 4));
-  if (p.horns === 'cow') {
-    const len = p.skull;
-    k.curve(bx + len * 0.25, by - len * 0.28, bx - len * 0.35, by - len * 0.6, bx - len * 0.05, by - len * 1.1, 6);
-    k.curve(bx + len * 0.3, by - len * 0.28, bx + len * 0.75, by - len * 0.55, bx + len * 0.55, by - len * 1.05, 6);
-  }
-  if (p.horns === 'ibex') {
-    const len = p.skull, cx = bx + len * 0.3, cy = by - len * 0.3;
-    k.curve(cx, cy, cx - len * 0.2, cy - len * 1.9, cx - len * 1.25, cy - len * 0.6, 8);
-    k.seam(c => {
-      for (let i = 1; i < 9; i++) {
-        const t = i / 9, u = 1 - t;
-        const x = u * u * cx + 2 * u * t * (cx - len * 0.2) + t * t * (cx - len * 1.25);
-        const y = u * u * cy + 2 * u * t * (cy - len * 1.9) + t * t * (cy - len * 0.6);
-        c.moveTo(x - 3, y - 3); c.lineTo(x + 3, y + 3);
-      }
-    }, 1.3);
-  }
-  mammalSkull(k, bx, by, p.skull, p);
-  if (p.horns === 'rhino') {
-    const len = p.skull, h = len * 0.5;
-    k.shape(c => { c.moveTo(bx + len * 0.72, by - h * 0.28); c.quadraticCurveTo(bx + len * 0.92, by - h * 1.2, bx + len * 0.95, by - h * 1.9); c.lineTo(bx + len * 0.97, by - h * 0.1); });
-    k.shape(c => { c.moveTo(bx + len * 0.5, by - h * 0.48); c.quadraticCurveTo(bx + len * 0.62, by - h * 1.1, bx + len * 0.66, by - h * 1.3); c.lineTo(bx + len * 0.72, by - h * 0.38); });
-  }
-  if (p.tusks) {
-    const len = p.skull;
-    k.curve(bx + len * 0.8, by + len * 0.3, bx + len * 1.15, by + len * 1.6, bx + len * 1.35, by + len * 0.7, 9);
-  }
-
-  hind(0);
-  front(0);
-}
-
-function birdBeak(k, cx, cy, R, [len, depth, hook]) {
-  k.shape(c => {
-    c.moveTo(cx + R * 0.6, cy - R * 0.45 * depth);
-    c.quadraticCurveTo(cx + R * (0.8 + len * 0.75), cy - R * (0.35 * depth + 0.25 * hook), cx + R * (0.8 + len), cy + R * (0.15 + hook));
-    c.quadraticCurveTo(cx + R * (0.8 + len * 0.5), cy + R * 0.5 * depth, cx + R * 0.55, cy + R * 0.55 * depth);
-  });
-  k.seam(c => { c.moveTo(cx + R * 0.7, cy + R * 0.1 * depth); c.lineTo(cx + R * (0.75 + len * 0.85), cy + R * (0.1 + hook * 0.7)); });
-  k.hole(cx + R * (0.9 + len * 0.15), cy - R * 0.1 * depth, R * 0.12, R * 0.07);
-}
-
-function drawBird(k, p) {
-  const { ctx } = k;
-  const G = 222, L = 80 * (p.legs ?? 1), body = p.body ?? 1, t = p.tilt ?? 0.3;
-  const hx = 116, hy = G - L - 6;
-  const ct = Math.cos(t), st = Math.sin(t);
-  const toWorld = (x, y) => [hx + (x * ct + y * st) * body, hy + (-x * st + y * ct) * body];
-
-  const leg = dx => {
-    const foot = [hx + 6 + dx, G - 3];
-    k.chain([[hx + dx, hy], [hx + 16 + dx, hy + L * 0.32], [hx - 4 + dx, hy + L * 0.7], foot], 4.5);
-    k.bone(...foot, foot[0] + 20, G, 2.6);
-    k.bone(...foot, foot[0] - 10, G, 2.6);
-  };
-  k.faint(() => leg(10));
-
-  // the body, tipped up by `tilt`
-  ctx.save();
-  ctx.translate(hx, hy);
-  ctx.rotate(-t);
-  ctx.scale(body, body);
-  const tl = p.tail ?? 1;
-  k.vert(k.path(-30, 0, -40 * tl, -2, -48 * tl, 6, 4, 3.5, 2.4));
-  k.shape(c => { c.moveTo(-48 * tl, 2); c.lineTo(-62 * tl, -8); c.lineTo(-56 * tl, 12); });
-  const back = k.path(-30, -2, 6, -12, 42, -10, 10, 4, 4.2);
-  k.ribs(back.slice(4, 9), 30, 3);
-  k.shape(c => { c.moveTo(-34, -4); c.quadraticCurveTo(-8, -16, 12, -4); c.lineTo(-2, 8); c.quadraticCurveTo(-20, 12, -34, -4); });
-  k.hole(-12, 1, 3);
-  k.vert(back);
-  // breastbone with its keel
-  k.shape(c => { c.moveTo(2, 28); c.lineTo(48, 16); c.lineTo(44, 30); c.quadraticCurveTo(28, 52, 8, 46); });
-  k.bone(42, -8, 46, 18, 4);
-  // folded wing
-  k.chain([[40, -8], [10, 5], [-22, -5]], 4.5);
-  k.chain([[-22, -5], [-44, 4]], 3);
-  ctx.restore();
-
-  // neck and skull stay upright whatever the body does
-  const [sx, sy] = toWorld(44, -10);
-  const n = p.neck ?? 1;
-  const [bx, by] = [sx + 8, sy - 44 * n];
-  k.vert(k.path(sx, sy, sx + 24, sy - 18 * n, bx, by, 8, 4.2, 3.4));
-  const R = p.R;
-  const cx = bx + R * 0.45, cy = by - R * 0.45;
-  birdBeak(k, cx, cy, R, p.beak);
-  k.shape(c => c.arc(cx, cy, R, 0, Math.PI * 2));
-  k.hole(cx + R * 0.15, cy - R * 0.05, R * 0.45);
-
-  leg(0);
-}
-
-function drawDolphin(k) {
-  // tail flukes
-  k.shape(c => { c.moveTo(34, 128); c.quadraticCurveTo(20, 108, 6, 104); c.quadraticCurveTo(14, 124, 10, 128); c.quadraticCurveTo(14, 134, 6, 152); c.quadraticCurveTo(20, 148, 34, 128); });
-  const spine = k.path(32, 128, 110, 108, 180, 122, 24, 2.4, 6.5);
-  k.seam(c => spine.forEach(([x, y, r]) => { c.moveTo(x, y); c.lineTo(x - 3, y - r - 7); }), 2.2);
-  k.seam(c => spine.slice(2, 12).forEach(([x, y, r]) => { c.moveTo(x, y); c.lineTo(x - 2, y + r + 6); }), 2);
-  k.ribs(spine.slice(15, 22), 36, 3);
-  k.vert(spine);
-  // flipper: arm bones fanning into fingers
-  k.chain([[172, 140], [166, 160]], 5);
-  for (const [dx, dy] of [[-22, 30], [-14, 36], [-6, 38]]) k.chain([[166, 160], [166 + dx * 0.55, 160 + dy * 0.55], [166 + dx, 160 + dy]], 2.6);
-  // long, thin, slightly upturned beak
-  k.shape(c => { c.moveTo(196, 112); c.quadraticCurveTo(222, 118, 248, 116); c.lineTo(248, 121); c.quadraticCurveTo(222, 128, 196, 132); });
-  k.seam(c => { for (let x = 202; x < 246; x += 5) { c.moveTo(x, 123); c.lineTo(x, 127); } }, 1.2);
-  k.shape(c => { c.moveTo(172, 120); c.quadraticCurveTo(178, 92, 202, 104); c.quadraticCurveTo(212, 116, 204, 132); c.quadraticCurveTo(186, 140, 172, 120); });
-  k.hole(192, 118, 6);
-  k.hole(193, 104, 3);
-}
-
-function drawSeaCow(k) {
-  // forked whale-like tail
-  k.shape(c => { c.moveTo(34, 120); c.quadraticCurveTo(14, 96, 2, 86); c.quadraticCurveTo(12, 112, 14, 122); c.quadraticCurveTo(12, 134, 2, 160); c.quadraticCurveTo(16, 146, 34, 124); });
-  const spine = k.path(30, 122, 110, 86, 172, 108, 22, 3, 8);
-  k.seam(c => spine.forEach(([x, y, r]) => { c.moveTo(x, y); c.lineTo(x - 3, y - r - 7); }), 2.4);
-  k.ribs(spine.slice(9, 21), 58, 6);
-  k.vert(spine);
-  k.chain([[166, 120], [176, 150], [188, 170]], 6);
-  for (const dx of [0, 6, 12]) k.bone(188, 170, 194 + dx, 190 - dx * 0.3, 2.6);
-  // blunt skull with a snout bent down to graze
-  k.ctx.save();
-  k.ctx.translate(176, 104);
-  k.ctx.rotate(0.45);
-  mammalSkull(k, 0, 0, 62, { snout: 0.55 });
-  k.ctx.restore();
-}
-
-function drawSeal(k, p) {
-  const G = 222;
-  const up = p.upright;
-  const hx = 72, hy = up ? 182 : 186;
-  const sx = 160, sy = up ? 140 : 172;
-  const bx = up ? 182 : 186, by = up ? 104 : 150;
-  // hind flippers stretched back
-  k.chain([[hx - 4, hy + 4], [hx - 20, hy + 16]], 5);
-  for (const [dx, dy] of [[-44, -14], [-48, -2], [-48, 10], [-42, 22]]) k.chain([[hx - 20, hy + 16], [hx - 20 + dx * 0.5, hy + 16 + dy * 0.5], [hx - 20 + dx, hy + 16 + dy]], 2.6);
-  const spine = k.path(hx, hy, (hx + sx) / 2 - 10, Math.min(hy, sy) - 24, sx, sy, 15, 4, 5.5);
-  k.ribs(spine.slice(6, 14), up ? 36 : 30, 3.2);
-  k.shape(c => { c.moveTo(hx - 12, hy - 6); c.quadraticCurveTo(hx + 8, hy - 12, hx + 18, hy - 2); c.lineTo(hx + 4, hy + 10); });
-  k.vert(spine);
-  k.vert(k.path(sx, sy, sx + 22, sy - 10, bx, by, 7, 5, 4));
-  mammalSkull(k, bx, by, 46, { snout: 0.48 });
-  // front flipper
-  const elbow = [sx + 10, sy + (G - sy) * 0.4], wrist = [sx + 18, G - 10];
-  k.chain([[sx - 2, sy + 6], elbow, wrist], 6);
-  for (const dx of [8, 16, 24, 32]) k.chain([wrist, [wrist[0] + dx * 0.5, G - 4], [wrist[0] + dx, G - 1]], 2.6);
-}
-
-function drawFrog(k) {
-  // seen from above, legs folded under it
-  const legs = () => {
-    k.chain([[116, 202], [70, 178], [86, 232], [38, 244]], 5);
-    for (const [dx, dy] of [[-20, -10], [-24, 0], [-20, 9]]) k.bone(38, 244, 38 + dx, 244 + dy, 2.2);
-    k.chain([[104, 96], [72, 112], [64, 146]], 4.5);
-    for (const [dx, dy] of [[-12, 12], [-4, 16], [4, 14]]) k.bone(64, 146, 64 + dx, 146 + dy, 2.2);
-    k.bone(98, 150, 116, 204, 5); // hip bone
-  };
-  legs();
-  k.mirror(legs);
-  k.bone(128, 150, 128, 206, 5); // tail rod
-  k.bone(96, 150, 160, 150, 5);
-  for (let i = 0; i < 7; i++) {
-    const y = 96 + i * 8, w = 24 - i * 1.5;
-    k.bone(128 - w, y, 128 + w, y, 2.6);
-  }
-  k.vert(k.path(128, 92, 128, 120, 128, 146, 8, 5, 4.5));
-  k.shape(c => { c.moveTo(78, 86); c.quadraticCurveTo(82, 30, 128, 28); c.quadraticCurveTo(174, 30, 178, 86); c.quadraticCurveTo(128, 98, 78, 86); });
-  k.hole(106, 60, 16, 19);
-  k.hole(150, 60, 16, 19);
-}
-
-function drawTortoise(k) {
-  const G = 222;
-  k.faint(() => { k.chain([[100, 170], [90, 198], [96, G]], 7); k.chain([[160, 170], [172, 198], [168, G]], 7); });
-  k.vert(k.path(40, 178, 34, 184, 26, 194, 4, 3.5, 2));
-  // the shell is bone too: ribs and spine fused into plates
-  k.shape(c => { c.moveTo(38, 180); c.quadraticCurveTo(46, 62, 124, 58); c.quadraticCurveTo(204, 62, 212, 180); c.lineTo(38, 180); }, 3);
-  k.seam(c => {
-    c.moveTo(56, 176); c.quadraticCurveTo(64, 96, 125, 92); c.quadraticCurveTo(188, 96, 196, 176);
-    for (const x of [74, 104, 146, 176]) { const top = 62 + Math.abs(x - 125) * 0.45; c.moveTo(x, top + 8); c.lineTo(x + (x - 125) * 0.12, 176); }
-    for (const x of [100, 150]) { c.moveTo(x, 64); c.lineTo(x, 92); }
-  }, 2);
-  k.vert(k.path(200, 150, 228, 140, 222, 108, 7, 5, 4));
-  // small beaked skull
-  k.shape(c => { c.moveTo(212, 108); c.quadraticCurveTo(220, 84, 238, 92); c.quadraticCurveTo(252, 100, 248, 112); c.lineTo(222, 118); });
-  k.hole(232, 99, 5);
-  k.chain([[76, 172], [66, 198], [72, G]], 7.5);
-  k.chain([[186, 172], [198, 198], [192, G]], 7.5);
-}
-
-function drawButterfly(k) {
-  // an insect has no bones, just a dried husk: the veins of its wings
-  const { ctx } = k;
-  const wing = () => {
-    const fore = [[118, 96], [70, 30], [26, 42], [24, 84], [52, 112], [118, 118]];
-    const hind = [[118, 122], [56, 124], [40, 168], [60, 206], [96, 214], [120, 160]];
-    for (const pts of [fore, hind]) {
-      ctx.beginPath();
-      ctx.moveTo(...pts[0]);
-      for (let i = 1; i < pts.length; i++) ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + (pts[i + 1] ?? pts[0])[0]) / 2, (pts[i][1] + (pts[i + 1] ?? pts[0])[1]) / 2);
-      ctx.closePath();
-      ctx.fillStyle = 'rgba(242, 239, 232, 0.28)'; ctx.fill();
-      ctx.strokeStyle = BONE_LINE; ctx.lineWidth = 5; ctx.stroke();
-      ctx.strokeStyle = BONE; ctx.lineWidth = 2.5; ctx.stroke();
-    }
-    for (const [x, y] of [[64, 36], [36, 50], [28, 78], [48, 104], [84, 112]]) k.curve(118, 104, (118 + x) / 2, (104 + y) / 2 + 6, x, y, 1.8);
-    for (const [x, y] of [[56, 132], [46, 168], [62, 198], [94, 206]]) k.curve(118, 128, (118 + x) / 2, (128 + y) / 2 - 4, x, y, 1.8);
-    k.curve(124, 62, 110, 30, 96, 18, 1.6);
-    k.hole(96, 18, 4.5);
-  };
-  wing();
-  k.mirror(wing);
-  k.vert(k.path(128, 66, 128, 120, 128, 176, 10, 6, 3));
-}
-
-const DRAW = { quad: drawQuad, bird: drawBird, dolphin: drawDolphin, seacow: drawSeaCow, seal: drawSeal, frog: drawFrog, tortoise: drawTortoise, butterfly: drawButterfly };
-
-function skeletonTexture(sk) {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const k = boneKit(c.getContext('2d'));
-  DRAW[sk.type](k, sk);
-  const tex = new THREE.CanvasTexture(c);
+function skeletonTexture(name) {
+  const tex = Skeletons.texture(THREE, name); // its hand-drawn skeleton, or alive once every clue about it is found
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
@@ -1149,7 +871,7 @@ const blocks = ANIMALS.map(data => {
   back.castShadow = true;
 
   // a sprite always faces the camera, so the art stays upright while the glass box tumbles around it
-  const map = skeletonTexture(SKELETONS[data.name]);
+  const map = skeletonTexture(data.name);
   const art = new THREE.Sprite(new THREE.SpriteMaterial({ map, alphaTest: 0.1, toneMapped: false })); // keep the art's true colors
   art.scale.setScalar(S * 0.72);
   art.renderOrder = 1;
@@ -1277,7 +999,7 @@ function tremble(b, caught, dt) {
 
 function updateBlock(b, dt) {
   const stopped = b === hovered || b === cardBlock;
-  b.edgeMat.color.copy(stopped ? ACCENT : EDGE);
+  b.edgeMat.color.copy(stopped ? ACCENT : isAlive(b) ? ALIVE_EDGE : EDGE);
   b.edgeMat.opacity = stopped ? 1 : 0.55;
   tremble(b, stopped, dt);
 
@@ -1547,6 +1269,9 @@ function grassSnapshot() {
 
 document.getElementById('journey').addEventListener('click', () => {
   menu.querySelector('.loc-art.grass').style.backgroundImage = `url(${grassSnapshot()})`;
+  // a small copy of The Lost Map's map, drawn once
+  const mapArt = menu.querySelector('.loc-art.lostmap');
+  if (!mapArt.style.backgroundImage) mapArt.style.backgroundImage = `url(${WorldMap.canvas(640).toDataURL()})`;
   menu.hidden = false;
   menu.querySelector('.loc').focus();
 });
@@ -1554,7 +1279,7 @@ menu.querySelector('.menu-close').addEventListener('click', () => { menu.hidden 
 menu.addEventListener('click', e => { if (e.target === menu) menu.hidden = true; });
 for (const btn of menu.querySelectorAll('.loc')) {
   btn.addEventListener('click', () => {
-    location.href = btn.dataset.loc === 'grassland' ? 'grassland.html' : 'waterland.html';
+    location.href = { grassland: 'grassland.html', water: 'waterland.html', beach: 'beach.html', darkgrass: 'darkgrassland.html', darkwater: 'darkwater.html', lostmap: 'lostmap.html' }[btn.dataset.loc];
   });
 }
 addEventListener('keydown', e => {
@@ -1578,7 +1303,7 @@ petalShape.quadraticCurveTo(0.045, -0.01, 0, 0.06);
 petalShape.quadraticCurveTo(-0.045, -0.01, 0, -0.05);
 const petalMesh = new THREE.InstancedMesh(
   new THREE.ShapeGeometry(petalShape, 6),
-  new THREE.MeshStandardMaterial({ color: 0xe8e6e0, side: THREE.DoubleSide, roughness: 0.7 }),
+  greyOut(new THREE.MeshStandardMaterial({ color: 0xe8e6e0, side: THREE.DoubleSide, roughness: 0.7 })),
   PETAL_COUNT);
 petalMesh.castShadow = true;
 petalMesh.frustumCulled = false;
@@ -1808,7 +1533,8 @@ renderer.setAnimationLoop(() => {
     stepGrass(GRASS_STEP, pushers);
     grassTime -= GRASS_STEP;
   }
-  // the grassland is dead for good: no dying under the cursor, no growing back
+  // the field is dead, except for the green trails of animals that have been brought back
+  reviveTrails(dt);
   uploadGrass();
 
   if (started) spawnTimer -= dt;

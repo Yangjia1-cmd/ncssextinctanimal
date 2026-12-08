@@ -6,190 +6,358 @@
 <title>Waterland | Extinct Blocks</title>
 <style>
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #1c3954; color: #f2efe8; font-family: Georgia, serif; }
-  canvas { display: block; touch-action: none; }
-
-  .back { position: fixed; top: 16px; left: 16px; padding: 8px 12px; font: 600 13px ui-monospace, Menlo, Consolas, monospace;
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1622; color: #f3efe6; font-family: Georgia, serif; }
+  /* drained of color, like the grassland */
+  canvas { display: block; touch-action: none; cursor: grab; filter: grayscale(1) contrast(1.08); }
+  canvas:active { cursor: grabbing; }
+  .back { position: fixed; top: 16px; left: 16px; padding: 8px 12px; font: 600 13px ui-monospace, Menlo, Consolas, monospace; z-index: 5;
     color: #f2efe8; text-decoration: none; background: rgba(20, 20, 20, 0.6); border: 1.5px solid #f2efe8; border-radius: 6px; }
   .back:hover { background: #f2efe8; color: #111; }
-  .label { position: fixed; top: 16px; right: 20px; text-align: right; pointer-events: none; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8); }
+  .label { position: fixed; top: 16px; right: 20px; text-align: right; pointer-events: none; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6); }
   .label h1 { margin: 0; font-size: 30px; }
-  .label p { margin: 2px 0 0; font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #cfcfcf; }
-  .hint { position: fixed; left: 0; right: 0; bottom: 24px; text-align: center; pointer-events: none; color: #e6e6e6;
+  .label p { margin: 2px 0 0; font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #e6edf2; }
+  .hint { position: fixed; left: 0; right: 0; bottom: 24px; text-align: center; pointer-events: none; color: #f3efe6;
     font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.2em; text-transform: uppercase;
     text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9); animation: hint 2.4s ease-in-out infinite; }
-  @keyframes hint { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.8; } }
+  @keyframes hint { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.9; } }
+  canvas.clickable { cursor: pointer; }
 </style>
 <script type="importmap">
-{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
 </script>
 </head>
 <body>
 <a class="back" href="index.html#field">← Back to the field</a>
 <div class="label"><h1>Water</h1><p>Open sea</p></div>
-<div class="hint">move or click to make ripples · click the things floating in the water</div>
+<div class="hint">click the things floating in the water</div>
 <script src="found.js"></script>
 <script src="questions.js"></script>
 <script src="worldui.js"></script>
-
 <script type="module">
 import * as THREE from 'three';
+import { Water } from 'three/addons/objects/Water.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-// A calm sea of small waves, seen from the same fixed camera as grassland.html.
+// Waterland: the open sea, built on the realistic water from sketchwater.html. The sea mirrors everything above
+// it: the sky, the sun, the islands, and the things floating in it (discarded fishing nets, an oil spill, a survey
+// buoy, a fishing buoy and an empty fish crate). Click one to find the animals it helped wipe out.
+// Always in golden-hour light, drained to black and white like the grassland. (The other moods from the sketch
+// are still defined below, but there's no way to switch to them here.)
 
-// ---------- scene ----------
-const lowPower = matchMedia('(pointer: coarse)').matches || innerWidth < 800;
-
+// ---------- renderer, scene, camera ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
-renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.55;
+// where a ripple bends the reflection past what the mirror drew, show a soft sea-sky tone rather than black specks
+renderer.setClearColor(0x7c8f9c);
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#1c3954');
-scene.fog = new THREE.Fog('#1c3954', 32, 48); // fades the far edge of the water
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.5, 20000);
+camera.position.set(0, 7.5, 13);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, -3.5);
+controls.maxPolarAngle = Math.PI * 0.495; // stay above the water
+controls.minDistance = 8; controls.maxDistance = 120;
+controls.enableDamping = true;
+controls.enableZoom = false; // the view stays this close: no zooming in or out
+controls.update();
 
-// same camera as the grassland
-const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
-camera.position.set(0, 15, 10);
-camera.lookAt(0, 0, 0);
-
-scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x1a3040, 0.6));
-const SUN_DIR = new THREE.Vector3(8, 14, 3).normalize(); // same sun as the grassland
-const sun = new THREE.DirectionalLight(0xfff3e0, 2.4);
-sun.position.copy(SUN_DIR).multiplyScalar(20);
-scene.add(sun);
-
-// a soft sky for the water to reflect: brighter near the horizon, with a glow around the sun
-const skyScene = new THREE.Scene();
-skyScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), new THREE.ShaderMaterial({
-  side: THREE.BackSide,
-  uniforms: { uSun: { value: SUN_DIR } },
-  vertexShader: /* glsl */`
-    varying vec3 vDir;
-    void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-  `,
-  fragmentShader: /* glsl */`
-    uniform vec3 uSun;
-    varying vec3 vDir;
-    void main() {
-      float up = clamp(vDir.y, 0.0, 1.0);
-      vec3 col = mix(vec3(0.75, 0.85, 0.92), vec3(0.22, 0.42, 0.65), pow(up, 0.6));
-      col = mix(col, vec3(0.05, 0.1, 0.14), clamp(-vDir.y * 3.0, 0.0, 1.0)); // below the horizon
-      float s = max(dot(vDir, uSun), 0.0);
-      col += vec3(1.0, 0.95, 0.85) * (pow(s, 600.0) * 30.0 + pow(s, 12.0) * 0.4);
-      gl_FragColor = vec4(col, 1.0);
-    }
-  `,
-})));
+// ---------- the sky ----------
+const sky = new Sky();
+sky.scale.setScalar(10000);
+scene.add(sky);
+const sun = new THREE.Vector3();
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(skyScene).texture;
+const skyScene = new THREE.Scene();
+let envTarget = null;
 
-// ---------- water ----------
-const WATER_W = 90, WATER_D = 64, WATER_CZ = -8;
-const MAX_RIPPLES = 16;
-const ripples = Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4(0, 0, -100, 0));
-const waterUniforms = {
-  uTime: { value: 0 },
-  uRipples: { value: ripples },
-};
+// ---------- clouds ----------
+// a dome of soft, drifting clouds lit by the sun: golden underneath at sunset, white by day. Their reflections
+// are what paint the water in streaks of gold.
+const clouds = new THREE.Mesh(new THREE.SphereGeometry(4000, 64, 32, 0, Math.PI * 2, 0, Math.PI * 0.5), new THREE.ShaderMaterial({
+  side: THREE.BackSide, transparent: true, depthWrite: false,
+  uniforms: { uSun: { value: new THREE.Vector3() }, uSunColor: { value: new THREE.Color() }, uCover: { value: 0.5 }, uTime: { value: 0 }, uBright: { value: 1 } },
+  vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform vec3 uSun; uniform vec3 uSunColor; uniform float uCover; uniform float uTime; uniform float uBright; varying vec3 vDir;
+    float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h(i), h(i + vec2(1, 0)), u.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), u.x), u.y); }
+    float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { v += a * n(p); p = p * 2.03 + 11.7; a *= 0.5; } return v; }
+    void main() {
+      if (vDir.y < 0.005) discard;
+      vec2 p = vDir.xz / (vDir.y + 0.12) * 1.6 + vec2(uTime * 0.01, 0.0);   // a flat layer of cloud, seen in perspective
+      float c = fbm(p);
+      float d = smoothstep(1.0 - uCover, 1.0 - uCover + 0.28, c);
+      float toSun = max(dot(vDir, normalize(uSun)), 0.0);
+      float low = smoothstep(0.35, 0.0, uSun.y);                           // how low the sun is: 1 at sunset
+      // lit edges toward the sun, darker cores; at sunset everything takes the sun's color
+      vec3 lit = mix(vec3(1.0), uSunColor * 1.6, low) * (0.7 + 0.8 * pow(toSun, 6.0));
+      vec3 shade = mix(vec3(0.55, 0.6, 0.68), uSunColor * 0.55 + vec3(0.12, 0.1, 0.14), low);
+      vec3 col = mix(lit, shade, smoothstep(0.55, 0.95, c) * 0.7) * uBright;
+      float fade = smoothstep(0.0, 0.08, vDir.y);                            // thin out toward the horizon
+      gl_FragColor = vec4(col, d * fade * 0.92);
+    }`,
+}));
+scene.add(clouds);
 
-// shared by the vertex shader (moves the surface) and the fragment shader (lights the fine detail)
-const WAVE_GLSL = /* glsl */`
-  uniform float uTime;
-  uniform vec4 uRipples[${MAX_RIPPLES}]; // xy = where (meters), z = when it started, w = strength
-
-  // a sum of travelling waves; deep-water waves move at sqrt(g / k), so longer ones travel faster.
-  // they mostly roll the way the wind blows across the grassland (+x, a little toward the camera)
-  float waveSum(vec2 p, float amp, float len, int count, float seed) {
-    float h = 0.0;
-    for (int i = 0; i < 8; i++) {
-      if (i >= count) break;
-      float a = 0.3 + sin(float(i) * 2.4 + seed) * 0.9;
-      vec2 dir = vec2(cos(a), sin(a));
-      float k = 6.2832 / len;
-      float phase = dot(dir, p) * k - sqrt(9.81 * k) * uTime + float(i) * 1.7 + seed;
-      h += amp * (pow(sin(phase) * 0.5 + 0.5, 1.8) * 2.0 - 1.0); // sharper crests, wider troughs
-      amp *= 0.72;
-      len *= 0.74;
-    }
-    return h;
+// ---------- the water ----------
+// a normal map of small waves; three.js's own, with a hand-made stand-in if it can't be loaded
+function fallbackNormals() {
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'), img = g.createImageData(N, N);
+  const h = (x, y) => { let v = 0; for (const [a, kx, ky, p] of [[1, 3, 1, 0], [0.7, -2, 4, 1.3], [0.5, 5, -3, 2.1], [0.35, 7, 6, 0.4], [0.25, -9, 5, 3.3]]) v += a * Math.sin((kx * x + ky * y) / N * Math.PI * 2 + p); return v; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = h(x + 1, y) - h(x - 1, y), dy = h(x, y + 1) - h(x, y - 1), i = (y * N + x) * 4;
+    img.data[i] = 128 - dx * 40; img.data[i + 1] = 128 - dy * 40; img.data[i + 2] = 255; img.data[i + 3] = 255;
   }
-  float swell(vec2 p) { return waveSum(p, 0.09, 4.5, 6, 0.0); }    // the small waves you can see moving
-  float chop(vec2 p) { return waveSum(p, 0.014, 1.1, 7, 5.3); }    // fine ripples, only in the lighting
-  float ripples(vec2 p) {
-    float h = 0.0;
-    for (int i = 0; i < ${MAX_RIPPLES}; i++) {
-      vec4 r = uRipples[i];
-      float age = uTime - r.z;
-      if (age < 0.0 || age > 5.0) continue;
-      float d = length(p - r.xy);
-      float env = exp(-pow(d - age * 1.4, 2.0) * 2.5);  // a ring that spreads out
-      h += r.w * sin(d * 9.0 - age * 12.0) * env * exp(-age * 0.9) / (1.0 + d * 0.8);
-    }
-    return h * 0.06;
-  }
-  float surface(vec2 p) { return swell(p) + chop(p) + ripples(p); }
-`;
+  g.putImageData(img, 0, 0);
+  return new THREE.CanvasTexture(c);
+}
+const waterNormals = new THREE.TextureLoader().load('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/textures/waternormals.jpg',
+  undefined, undefined, () => { water.material.uniforms.normalSampler.value = Object.assign(fallbackNormals(), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }); });
+waterNormals.wrapS = waterNormals.wrapT = THREE.RepeatWrapping;
 
-const waterGeo = new THREE.PlaneGeometry(WATER_W, WATER_D, lowPower ? 240 : 420, lowPower ? 170 : 300);
-waterGeo.rotateX(-Math.PI / 2);
-const waterMat = new THREE.MeshStandardMaterial({ color: 0x0a2f66, roughness: 0.12, metalness: 0 });
-waterMat.onBeforeCompile = shader => {
-  Object.assign(shader.uniforms, waterUniforms);
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec2 vWaterXZ;\n' + WAVE_GLSL)
-    .replace('#include <begin_vertex>', /* glsl */`
-      vec3 transformed = position;
-      vWaterXZ = (modelMatrix * vec4(position, 1.0)).xz;
-      transformed.y += swell(vWaterXZ) + ripples(vWaterXZ);`);
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec2 vWaterXZ;\n' + WAVE_GLSL)
-    .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
-      // crests catch more light through the water; the very tops get a soft streak of foam
-      float hC = swell(vWaterXZ);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.32, 0.62), smoothstep(-0.05, 0.14, hC));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75), smoothstep(0.13, 0.19, hC) * 0.25);`)
-    .replace('#include <normal_fragment_begin>', /* glsl */`#include <normal_fragment_begin>
-      // the surface's slope, worked out per pixel so even the finest ripples catch the light
-      float e = 0.025;
-      float dx = surface(vWaterXZ + vec2(e, 0.0)) - surface(vWaterXZ - vec2(e, 0.0));
-      float dz = surface(vWaterXZ + vec2(0.0, e)) - surface(vWaterXZ - vec2(0.0, e));
-      normal = normalize((viewMatrix * vec4(normalize(vec3(-dx, 2.0 * e, -dz)), 0.0)).xyz);`);
-};
-const water = new THREE.Mesh(waterGeo, waterMat);
-water.position.z = WATER_CZ;
-water.frustumCulled = false; // the shader moves the surface
+const water = new Water(new THREE.PlaneGeometry(6000, 6000, 600, 600), {
+  textureWidth: 1024, textureHeight: 1024,
+  waterNormals, sunDirection: new THREE.Vector3(), sunColor: 0xffffff, waterColor: 0x0d3442,
+  distortionScale: 4, fog: false,
+});
+water.rotation.x = -Math.PI / 2;
 scene.add(water);
 
-// ---------- discarded fishing nets, drifting on the swell ----------
-// the same waves as the shader, in JS, so the nets ride the real surface
-function waveSumJS(x, z, amp, len, count, seed, t) {
-  let h = 0;
-  for (let i = 0; i < count; i++) {
-    const a = 0.3 + Math.sin(i * 2.4 + seed) * 0.9;
-    const k = 6.2832 / len;
-    const phase = (Math.cos(a) * x + Math.sin(a) * z) * k - Math.sqrt(9.81 * k) * t + i * 1.7 + seed;
-    h += amp * (Math.pow(Math.sin(phase) * 0.5 + 0.5, 1.8) * 2 - 1);
-    amp *= 0.72;
-    len *= 0.74;
-  }
-  return h;
+// Add to three.js's water: long rolling swells that lift the surface (and tilt how it reflects), and a layer of
+// sun glitter: tiny facets that catch the sun so brightly they twinkle.
+const extra = { swell: { value: 0.6 }, glint: { value: 0.5 }, glintSize: { value: 4.0 }, ripple: { value: 0.3 } };
+Object.assign(water.material.uniforms, { uSwell: extra.swell, uGlint: extra.glint, uGlintSize: extra.glintSize, uRipple: extra.ripple });
+const SWELL_GLSL = `
+  uniform float uSwell;
+  // three long swells; returns the height and, in .yz, its slope
+  vec3 swell(vec2 p, float t) {
+    vec3 s = vec3(0.0);
+    vec4 W[3]; W[0] = vec4(0.62, 0.78, 46.0, 1.0); W[1] = vec4(0.95, 0.3, 31.0, 0.6); W[2] = vec4(0.2, 0.98, 22.0, 0.35);
+    for (int i = 0; i < 3; i++) {
+      vec2 d = normalize(W[i].xy); float k = 6.2832 / W[i].z, a = W[i].w * uSwell;
+      float ph = dot(d, p) * k - sqrt(9.8 * k) * t + float(i) * 1.7;
+      float c = pow(0.5 + 0.5 * sin(ph), 1.6);          // rounded crests, wide troughs
+      s.x += a * (c * 2.0 - 1.0);
+      s.yz += a * 1.6 * pow(0.5 + 0.5 * sin(ph), 0.6) * cos(ph) * k * d;
+    }
+    return s;
+  }`;
+water.material.onBeforeCompile = shader => {
+  // a vertex varying for the swell slope, worked out where the surface is lifted
+  shader.vertexShader = shader.vertexShader
+    .replace('void main() {', `${SWELL_GLSL}\nvarying vec2 vSwellSlope;\nvoid main() {`)
+    .replace('vec4 mvPosition =  modelViewMatrix * vec4( position, 1.0 );', `
+      vec3 sw = swell(worldPosition.xz, time);
+      float fade = 1.0 - smoothstep(250.0, 900.0, length(worldPosition.xz - cameraPosition.xz)); // swells settle into the distance
+      vec3 lifted = position + vec3(0.0, 0.0, sw.x * fade);   // the plane is turned flat, so its local z is up
+      vSwellSlope = sw.yz * fade;
+      vec4 mvPosition = modelViewMatrix * vec4(lifted, 1.0);`)
+    .replace('vec4 mvPosition = modelViewMatrix * vec4( position, 1.0 );', `
+      vec3 sw = swell(worldPosition.xz, time);
+      float fade = 1.0 - smoothstep(250.0, 900.0, length(worldPosition.xz - cameraPosition.xz));
+      vec3 lifted = position + vec3(0.0, 0.0, sw.x * fade);
+      vSwellSlope = sw.yz * fade;
+      vec4 mvPosition = modelViewMatrix * vec4(lifted, 1.0);`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('varying vec4 worldPosition;', `varying vec4 worldPosition;
+      varying vec2 vSwellSlope;
+      uniform float uGlint;
+      uniform float uGlintSize;
+      uniform float uRipple;
+      // glassy ripples a couple of meters across: several crossing wave trains, gently warped so they wobble
+      // into rounded cells like a calm evening sea. Returns their slope.
+      vec2 ripples(vec2 p, float t) {
+        p += vec2(sin(p.y * 0.21 + t * 0.3) + 0.6 * sin(p.y * 0.53 - p.x * 0.31 + t * 0.4), sin(p.x * 0.17 - t * 0.25) + 0.6 * sin(p.x * 0.47 + p.y * 0.29 - t * 0.35)) * 2.2;
+        vec2 g = vec2(0.0);
+        vec4 R[5];
+        R[0] = vec4(0.10, 1.00, 2.6, 1.0); R[1] = vec4(0.45, 0.89, 1.9, 0.8); R[2] = vec4(-0.35, 0.94, 3.4, 0.7);
+        R[3] = vec4(0.80, 0.60, 1.3, 0.45); R[4] = vec4(-0.75, 0.66, 1.1, 0.35);
+        for (int i = 0; i < 5; i++) {
+          vec2 d = normalize(R[i].xy); float k = 6.2832 / R[i].z;
+          float ph = dot(d, p) * k - sqrt(9.8 * k) * t * 0.35 + float(i) * 2.1;
+          g += d * cos(ph) * R[i].w;
+        }
+        return g;
+      }`)
+    // tilt the little waves by the slope of the swell they ride on
+    .replace('vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );',
+             `vec2 rip = ripples(worldPosition.xz, time) * uRipple / (1.0 + length(worldPosition.xyz - eye) * 0.012); // calmer far off
+              vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) + vec3(-vSwellSlope.x - rip.x, 0.0, -vSwellSlope.y - rip.y) * 2.0 );`)
+    // sun glitter: a finer layer of facets, each catching the sun as a sharp point of light
+    .replace('vec3 outgoingLight = albedo;', `vec3 outgoingLight = albedo;
+      // two fine layers multiplied, so only scattered points line up just right with the sun
+      vec4 fineA = getNoise(worldPosition.xz * size * uGlintSize + vec2(time * 0.9, -time * 0.5));
+      vec4 fineB = getNoise(worldPosition.xz * size * uGlintSize * 2.7 - vec2(time * 0.6, time * 0.8));
+      vec3 facet = normalize((fineA.xzy + fineB.xzy) * vec3(3.2, 1.0, 3.2) + vec3(-vSwellSlope.x - rip.x, 0.0, -vSwellSlope.y - rip.y) * 2.0);
+      float hit = max(0.0, dot(eyeDirection, normalize(reflect(-sunDirection, facet))));
+      float sparkle = pow(hit, 900.0) * step(0.72, fineB.w * 0.5 + 0.5);   // only some facets flash at once
+      outgoingLight += sunColor * uGlint * sparkle * 40.0 / (1.0 + distance * 0.006);`);
+  water.userData.shader = shader;
+};
+
+// ---------- things above the water, for it to reflect ----------
+// a row of rotting posts: all that's left of an old pier where hunting crews landed (click them to see which
+// animals were hunted out at sea), and low islands on the horizon
+const pierPosts = []; // invisible, fatter sleeves round each post, so the thin posts are easy to click
+const wood = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.95 });
+for (let i = 0; i < 7; i++) {
+  const h = 4.5 + Math.random() * 2.5;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, h, 10), wood);
+  post.position.set(-30 + i * 6.5 + (Math.random() - 0.5), h / 2 - 1.8, -22 - i * 7);
+  post.rotation.z = (Math.random() - 0.5) * 0.12;
+  if (!location.search.includes('bare')) scene.add(post); // ?bare hides it (for testing)
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, h + 1, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  post.add(sleeve);
+  pierPosts.push(sleeve);
 }
-function surfaceJS(x, z, t) {
-  let r = 0;
-  for (const rp of ripples) {
-    const age = t - rp.z;
-    if (age < 0 || age > 5) continue;
-    const d = Math.hypot(x - rp.x, z - rp.y);
-    const env = Math.exp(-Math.pow(d - age * 1.4, 2) * 2.5);
-    r += rp.w * Math.sin(d * 9 - age * 12) * env * Math.exp(-age * 0.9) / (1 + d * 0.8);
+const land = new THREE.MeshStandardMaterial({ color: 0x1a2027, roughness: 1 });
+for (const [x, z, w, h] of [[-1100, -2700, 520, 34], [-760, -2650, 300, 52], [-420, -2750, 380, 26], [760, -2550, 620, 46], [1150, -2600, 340, 70], [1500, -2450, 420, 30]]) {
+  const isle = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), land);
+  { // a lumpy ridge rather than a smooth dome
+    const p = isle.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setY(i, y * (0.75 + 0.35 * Math.sin(p.getX(i) * 9 + x) * Math.sin(p.getZ(i) * 5))); }
+    isle.geometry.computeVertexNormals();
   }
-  return waveSumJS(x, z, 0.09, 4.5, 6, 0, t) + r * 0.06;
+  isle.scale.set(w, h, w * 0.3);
+  isle.position.set(x, -2, z);
+  if (!location.search.includes('bare')) scene.add(isle); // ?bare hides it (for testing)
+}
+scene.add(new THREE.HemisphereLight(0xffffff, 0x223344, 0.6));
+const sunLight = new THREE.DirectionalLight(0xffffff, 2);
+scene.add(sunLight);
+
+// ---------- after the render: bloom, and star-shaped sparkles on the brightest glints ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const StarShader = {
+  uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2() }, uStrength: { value: 0.6 }, uThreshold: { value: 1.6 }, uExposure: { value: 0.5 },
+              uTint: { value: new THREE.Color(1, 1, 1) }, uSat: { value: 1 } }, // a color grade, like a photographer's
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform vec2 uTexel; uniform float uStrength; uniform float uThreshold; uniform float uExposure; uniform vec3 uTint; uniform float uSat; varying vec2 vUv;
+    // only what's still far brighter than white after exposure (the sun's glints, not the bright sky) makes a star
+    vec3 bright(vec2 uv) { vec3 c = texture2D(tDiffuse, uv).rgb * uExposure; return max(c - uThreshold, 0.0); }
+    void main() {
+      vec3 base = texture2D(tDiffuse, vUv).rgb;
+      vec3 star = vec3(0.0);
+      // four streaks through each very bright point: across, up and down, and both diagonals
+      vec2 dirs[4]; dirs[0] = vec2(1.0, 0.0); dirs[1] = vec2(0.0, 1.0); dirs[2] = vec2(0.7071, 0.7071); dirs[3] = vec2(0.7071, -0.7071);
+      for (int d = 0; d < 4; d++) {
+        float len = d < 2 ? 1.0 : 0.6; // the diagonal rays are shorter
+        for (int i = 1; i <= 14; i++) {
+          float f = float(i);
+          vec2 off = dirs[d] * uTexel * f * 2.0;
+          float w = exp(-f * 0.28 / len);
+          star += (bright(vUv + off) + bright(vUv - off)) * w;
+        }
+      }
+      vec3 col = base * uTint;
+      col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, uSat); // richer color
+      gl_FragColor = vec4(col + star * uStrength * 0.08 / uExposure, 1.0);
+    }`,
+};
+const starPass = new ShaderPass(StarShader);
+composer.addPass(starPass);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.18, 0.2, 8.0); // only the brightest glints glow
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ---------- the three moods ----------
+const MOODS = {
+  golden:  { elevation: 2.5, azimuth: 182, turbidity: 6, rayleigh: 3, mie: 0.004, mieG: 0.9, exposure: 0.42, cover: 0.5, cloudBright: 1.3, tint: new THREE.Color(1, 1, 1), sat: 1.05,
+             water: new THREE.Color(0x0e3a48), sunColor: new THREE.Color(0xffa64a), distortion: 3.2, size: 3.5, swell: 0.3, glint: 0.3, star: 0.35, glintSize: 3, ripple: 0.26 },
+  swells:  { elevation: 38, azimuth: 160, turbidity: 1.6, rayleigh: 2.4, mie: 0.003, mieG: 0.8, exposure: 0.32, cover: 0.28, cloudBright: 2.4, tint: new THREE.Color(0.8, 0.92, 1.18), sat: 1.3,
+             water: new THREE.Color(0x24466e), sunColor: new THREE.Color(0xffffff), distortion: 1.8, size: 1.8, swell: 1.4, glint: 0.35, star: 0.25, glintSize: 3, ripple: 0.07 },
+  glitter: { elevation: 24, azimuth: 178, turbidity: 1.8, rayleigh: 2.6, mie: 0.004, mieG: 0.85, exposure: 0.22, cover: 0.12, cloudBright: 2.4, tint: new THREE.Color(0.86, 0.88, 1.24), sat: 1.5,
+             water: new THREE.Color(0x284c80), sunColor: new THREE.Color(0xfff6e8), distortion: 2.4, size: 5.0, swell: 0.4, glint: 8.0, star: 1.1, glintSize: 9, ripple: 0.16 },
+};
+const now = { ...MOODS.golden, water: MOODS.golden.water.clone(), sunColor: MOODS.golden.sunColor.clone(), tint: MOODS.golden.tint.clone() };
+let target = MOODS.golden, skyDirty = true;
+{ const m = new URLSearchParams(location.search).get('mood'); // e.g. sketchwater.html?mood=glitter
+  if (MOODS[m]) { target = MOODS[m]; Object.assign(now, { ...MOODS[m], water: MOODS[m].water.clone(), sunColor: MOODS[m].sunColor.clone(), tint: MOODS[m].tint.clone() });
+    document.querySelectorAll('[data-mood]').forEach(x => x.classList.toggle('on', x.dataset.mood === m)); }
+  // any setting can be tried out from the address too, e.g. ?mood=swells&exposure=0.1&rayleigh=4 (for tuning)
+  for (const [k, v] of new URLSearchParams(location.search)) if (k in now && typeof now[k] === 'number') { now[k] = +v; target = { ...target, [k]: +v }; }
+  if (new URLSearchParams(location.search).has('noclouds')) clouds.visible = false; }
+for (const b of document.querySelectorAll('[data-mood]')) b.addEventListener('click', () => {
+  document.querySelectorAll('[data-mood]').forEach(x => x.classList.toggle('on', x === b));
+  target = MOODS[b.dataset.mood];
+});
+
+// glide every setting toward the chosen mood
+function blendMood(dt) {
+  const k = Math.min(1, dt * 1.5);
+  let moved = false;
+  for (const key of ['elevation', 'azimuth', 'turbidity', 'rayleigh', 'mie', 'mieG', 'exposure', 'cover', 'cloudBright', 'distortion', 'size', 'swell', 'glint', 'star', 'glintSize', 'ripple', 'sat']) {
+    const d = target[key] - now[key];
+    if (Math.abs(d) > 1e-4) { now[key] += d * k; moved = true; }
+  }
+  now.water.lerp(target.water, k); now.sunColor.lerp(target.sunColor, k); now.tint.lerp(target.tint, k);
+  if (moved) skyDirty = true;
+  // the sky, and the sun's place in it
+  const u = sky.material.uniforms;
+  u.turbidity.value = now.turbidity; u.rayleigh.value = now.rayleigh; u.mieCoefficient.value = now.mie; u.mieDirectionalG.value = now.mieG;
+  sun.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - now.elevation), THREE.MathUtils.degToRad(now.azimuth));
+  u.sunPosition.value.copy(sun);
+  // the water
+  const w = water.material.uniforms;
+  w.sunDirection.value.copy(sun).normalize();
+  w.sunColor.value.copy(now.sunColor);
+  w.waterColor.value.copy(now.water);
+  w.distortionScale.value = now.distortion;
+  w.size.value = now.size;
+  extra.swell.value = now.swell; extra.glint.value = now.glint; extra.glintSize.value = now.glintSize; extra.ripple.value = now.ripple;
+  starPass.uniforms.uStrength.value = now.star;
+  starPass.uniforms.uExposure.value = now.exposure;
+  starPass.uniforms.uTint.value.copy(now.tint); starPass.uniforms.uSat.value = now.sat;
+  bloom.threshold = 2.2 / now.exposure; // likewise, glow only from what's far brighter than white once exposed
+  const cu = clouds.material.uniforms;
+  cu.uSun.value.copy(sun); cu.uSunColor.value.copy(now.sunColor); cu.uCover.value = now.cover; cu.uBright.value = now.cloudBright;
+  renderer.toneMappingExposure = now.exposure;
+  sunLight.position.copy(sun).multiplyScalar(100);
+  sunLight.color.copy(now.sunColor);
+  // refresh the sky's light on the posts and islands now and then, not every frame
+  if (skyDirty && (performance.now() - (blendMood.last || 0) > 400)) {
+    blendMood.last = performance.now(); skyDirty = false;
+    if (envTarget) envTarget.dispose();
+    skyScene.add(sky);
+    envTarget = pmrem.fromScene(skyScene);
+    scene.add(sky);
+    scene.environment = envTarget.texture;
+  }
 }
 
+
+// ---------- the height of the sea, in JavaScript too ----------
+// the same three swells as the water's shader (SWELL_GLSL), so floating things ride the surface they sit on
+const SWELLS = [[0.62, 0.78, 46, 1.0], [0.95, 0.3, 31, 0.6], [0.2, 0.98, 22, 0.35]]; // direction x, z, wavelength, height
+const waterTime = () => water.material.uniforms.time.value;
+function surfaceJS(x, z, t) {
+  let h = 0;
+  SWELLS.forEach(([dx, dz, len, a], i) => {
+    const n = Math.hypot(dx, dz), k = 6.2832 / len;
+    const ph = (dx / n * x + dz / n * z) * k - Math.sqrt(9.8 * k) * t + i * 1.7;
+    h += a * extra.swell.value * (Math.pow(0.5 + 0.5 * Math.sin(ph), 1.6) * 2 - 1);
+  });
+  return h;
+}
+
+// ---------- discarded fishing nets, drifting on the swell ----------
 // a knotted diamond mesh, drawn once and tiled across every net
 const netTex = (() => {
   const c = document.createElement('canvas');
@@ -313,24 +481,71 @@ function pushNets(p, strength) {
   }
 }
 
-// ---------- clues: other things floating out here, each holding an answer about the baiji ----------
-function labelTexture(lines, bg, fg) {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = bg; g.fillRect(0, 0, 512, 128);
-  for (let i = 0; i < 40; i++) { // wood grain
-    g.strokeStyle = `rgba(0,0,0,${0.05 + Math.random() * 0.08})`;
-    g.beginPath(); const y = Math.random() * 128; g.moveTo(0, y); g.bezierCurveTo(170, y + 6, 340, y - 6, 512, y + 3); g.stroke();
+// ---------- an oil spill ----------
+// A black slick riding the waves, with the rainbow sheen of a thin film of oil. Its edges slowly creep and
+// wobble, and a few small blobs have broken away from it. Click it to see which animals oil played a part in.
+const OIL = { x: 4.2, z: -2.2 };
+// the slick is a main pool and a few broken-off blobs: [x, z, radius, wobble seed] around OIL
+const OIL_BLOBS = [[0, 0, 1.8, 0], [1.7, 1.0, 0.5, 1.3], [-2.0, -0.5, 0.45, 2.9], [0.5, -1.6, 0.35, 4.1], [-1.2, 1.3, 0.28, 5.7]];
+// 0 in the middle of the oil, 1 at its edge, more than 1 outside
+function oilEdge(lx, lz, t) {
+  let best = 9;
+  for (const [bx, bz, r, s] of OIL_BLOBS) {
+    const dx = lx - bx, dz = lz - bz, a = Math.atan2(dz, dx);
+    const rr = r * (1 + 0.16 * Math.sin(3 * a + t * 0.25 + s) + 0.09 * Math.sin(5 * a - t * 0.18 + s * 2) + 0.05 * Math.sin(9 * a + t * 0.4 + s));
+    best = Math.min(best, Math.hypot(dx, dz) / rr);
   }
-  g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = '700 64px Georgia, serif';
-  g.fillText(lines, 256, 66);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  return best;
+}
+// swirls of thicker and thinner oil, which bend the rainbow sheen into marbled bands
+const oilThickness = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#808080'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 60; i++) {
+    const x = Math.random() * 256, y = Math.random() * 256, r = 20 + Math.random() * 70, v = Math.floor(Math.random() * 255);
+    const grad = g.createRadialGradient(x, y, 0, x, y, r);
+    grad.addColorStop(0, `rgba(${v}, ${v}, ${v}, 0.55)`); grad.addColorStop(1, `rgba(${v}, ${v}, ${v}, 0)`);
+    g.fillStyle = grad; g.fillRect(0, 0, 256, 256);
+  }
+  return new THREE.CanvasTexture(c);
+})();
+const oilGeo = new THREE.PlaneGeometry(7, 5.5, 70, 55);
+oilGeo.rotateX(-Math.PI / 2);
+oilGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(oilGeo.attributes.position.count * 4).fill(1), 4)); // alpha shapes the slick
+const oilLocal = Float32Array.from(oilGeo.attributes.position.array);
+const oil = new THREE.Mesh(oilGeo, new THREE.MeshPhysicalMaterial({
+  color: 0x050505, roughness: 0.08, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03,
+  iridescence: 1, iridescenceIOR: 1.4, iridescenceThicknessRange: [150, 650], iridescenceThicknessMap: oilThickness,
+  vertexColors: true, transparent: true, depthWrite: false,
+}));
+oil.frustumCulled = false;
+oil.renderOrder = 1; // drawn over the water
+scene.add(oil);
+
+function updateOil(t) {
+  const pos = oilGeo.attributes.position, col = oilGeo.attributes.color.array;
+  const ox = OIL.x + Math.sin(t * 0.05) * 0.4, oz = OIL.z + Math.sin(t * 0.04 + 1) * 0.25; // drifts lazily back and forth
+  for (let i = 0; i < pos.count; i++) {
+    const lx = oilLocal[i * 3], lz = oilLocal[i * 3 + 2];
+    const wx = ox + lx, wz = oz + lz;
+    pos.setXYZ(i, wx, surfaceJS(wx, wz, t) + 0.03, wz);
+    col[i * 4 + 3] = 1 - THREE.MathUtils.smoothstep(oilEdge(lx, lz, t), 0.88, 1.0); // soft edge
+  }
+  pos.needsUpdate = true;
+  oilGeo.attributes.color.needsUpdate = true;
+  oilGeo.computeVertexNormals(); // the sheen follows the waves
+  oilGeo.computeBoundingSphere();
+  oil.userData.center = [ox, oz];
+}
+// is this spot on the sea inside the oil?
+function onOil(p, t) {
+  const [ox, oz] = oil.userData.center || [OIL.x, OIL.z];
+  return oilEdge(p.x - ox, p.z - oz, t) < 0.95;
 }
 
+// ---------- clues: other things floating out here, each holding an answer about the baiji ----------
 // a research buoy from the 2006 survey: red and white, with a mast and a little flag
 function makeBuoy() {
   const g = new THREE.Group();
@@ -352,38 +567,6 @@ function makeBuoy() {
   return g;
 }
 
-// a message in a bottle, lying on its side
-function makeBottle() {
-  const g = new THREE.Group();
-  const glass = new THREE.MeshStandardMaterial({ color: 0x5fb38a, roughness: 0.08, transparent: true, opacity: 0.55 });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.46, 20), glass);
-  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), glass);
-  shoulder.position.y = 0.23;
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.16, 12), glass);
-  neck.position.y = 0.39;
-  const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.046, 0.08, 12), new THREE.MeshStandardMaterial({ color: 0xa8763e, roughness: 0.9 }));
-  cork.position.y = 0.5;
-  const note = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.34, 12), new THREE.MeshStandardMaterial({ color: 0xf3e6c4, roughness: 0.9 }));
-  g.add(note, body, shoulder, neck, cork);
-  g.rotation.z = Math.PI / 2 - 0.12; // floating on its side, neck slightly up
-  const holder = new THREE.Group();
-  holder.add(g);
-  return holder;
-}
-
-// a broken wooden sign that washed down the river
-function makeSign() {
-  const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x9a6a3c, roughness: 0.9 });
-  const face = new THREE.MeshStandardMaterial({ map: labelTexture('长江 YANGTZE', '#b07a45', '#f6efe0'), roughness: 0.85 });
-  const board = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.06, 0.34), [wood, wood, face, wood, wood, wood]);
-  const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.7), wood);
-  post.position.set(-0.35, -0.03, 0.4);
-  post.rotation.y = 0.3;
-  g.add(board, post);
-  return g;
-}
-
 const BAIJI = { id: 'baiji', name: 'Baiji', emoji: '🐬', page: 'baiji.html', total: 4 };
 const CLUES = [
   {
@@ -393,29 +576,93 @@ const CLUES = [
           'along the Yangtze River with boats and underwater microphones, listening for baiji calls. They did not find a single one, ' +
           'and that same year the baiji was declared functionally extinct.',
   },
-  {
-    key: 'lastSeen', make: makeBottle, x: 2.5, z: 0.5, lift: 0.02,
-    title: 'A message in a bottle', question: 'When was it last seen?', answer: '2002',
-    text: 'The note inside tells the story of Qiqi, a baiji rescued in 1980 after being hurt by fishing hooks. He lived for 22 years ' +
-          'in an aquarium in Wuhan, China, and died in 2002. That is the last time scientists could say for sure that they had seen a baiji.',
-  },
-  {
-    key: 'habitat', make: makeSign, x: 1, z: -8, lift: 0.03,
-    title: 'A broken river sign', question: 'Where did it live?', answer: 'The Yangtze River, China (fresh water)',
-    text: 'This sign floated all the way down the Yangtze, the longest river in Asia. The baiji lived only there, in the muddy middle ' +
-          'and lower parts of the river and the big lakes joined to it. It was a freshwater dolphin, not a sea animal, and with eyes too ' +
-          'small to see much in the murky water, it found its way by echolocation.',
-  },
 ];
-for (const c of CLUES) {
+// ---------- more causes of death floating out here: a fishing buoy and an empty fish crate ----------
+// a fisherman's marker buoy, showing where nets and lines are set: an orange float, a tall pole,
+// a black flag and a radar reflector on top (unlike the red-and-white survey buoy)
+function makeFishingBuoy() {
+  const g = new THREE.Group();
+  const orange = new THREE.MeshStandardMaterial({ color: 0xf26b1d, roughness: 0.5 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.6, side: THREE.DoubleSide });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xb8bec4, metalness: 0.8, roughness: 0.3 });
+  const float = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 16), orange);
+  float.scale.y = 0.75;
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.29, 0.025, 8, 32), black); // a rope tied round its middle
+  band.rotation.x = Math.PI / 2;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 1.9, 8), black);
+  pole.position.y = 1.0;
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.28), black);
+  flag.position.set(0.22, 1.75, 0);
+  // a radar reflector: two crossed metal plates so boats can find the nets
+  const plateA = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.01), steel);
+  plateA.position.y = 1.42; plateA.rotation.z = Math.PI / 4;
+  const plateB = plateA.clone(); plateB.rotation.y = Math.PI / 2;
+  // a line running down into the water, to the nets below
+  const line = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.8, 6), new THREE.MeshStandardMaterial({ color: 0xd8c9a3 }));
+  line.position.y = -0.5;
+  g.add(float, band, pole, flag, plateA, plateB, line);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.userData.flag = flag; // flaps like the survey buoy's flag
+  return g;
+}
+
+// an empty wooden fish crate, slatted, with "FISH" stenciled on its side
+function makeCrate() {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0xc9a46b, roughness: 0.9 });
+  const label = (() => {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 64;
+    const x = c.getContext('2d');
+    x.fillStyle = '#c9a46b'; x.fillRect(0, 0, 256, 64);
+    x.fillStyle = 'rgba(40, 30, 20, 0.85)'; x.font = '700 44px ui-monospace, Menlo, Consolas, monospace';
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('FISH', 128, 34);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const W = 0.8, D = 0.55, H = 0.36;
+  const bottom = new THREE.Mesh(new THREE.BoxGeometry(W, 0.03, D), wood);
+  bottom.position.y = -H / 2;
+  g.add(bottom);
+  // two slats on each side with a gap between them
+  for (const y of [-0.08, 0.1]) {
+    for (const s of [-1, 1]) {
+      const long = new THREE.Mesh(new THREE.BoxGeometry(W, 0.12, 0.025), y > 0 && s > 0
+        ? [wood, wood, wood, wood, new THREE.MeshStandardMaterial({ map: label, roughness: 0.9 }), wood] : wood);
+      long.position.set(0, y, s * D / 2);
+      const short = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.12, D), wood);
+      short.position.set(s * W / 2, y, 0);
+      g.add(long, short);
+    }
+  }
+  for (const x of [-W / 2, W / 2]) for (const z of [-D / 2, D / 2]) { // corner posts
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, H, 0.05), wood);
+    post.position.set(x, 0, z);
+    g.add(post);
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+
+// things that hold a cause of death, floating with the clues; clicking one opens its list of animals
+const THINGS = [
+  { make: makeFishingBuoy, x: 5.6, z: 2.0, lift: 0.12, drift: 0, anchored: true, cause: 'FISHING' }, // tied to the nets below: stays put
+  { make: makeCrate, x: -1, z: -7, lift: 0.06, cause: 'OVERFISHING' },
+];
+const FLOATERS = [...CLUES, ...THINGS];
+for (const c of FLOATERS) {
   c.group = c.make();
-  c.vx = 0; c.vz = 0; c.rot = rand() * 6.28;
+  c.vx = 0; c.vz = 0;
+  if (c.rot === undefined) c.rot = rand() * 6.28;
+  c.homeX = c.x; c.homeZ = c.z;
   scene.add(c.group);
 }
 const tiltN = new THREE.Vector3(), upY = new THREE.Vector3(0, 1, 0), tiltQ = new THREE.Quaternion(), spinQ = new THREE.Quaternion();
 function updateClues(t, dt) {
-  for (const c of CLUES) {
-    c.x += (0.08 + c.vx) * dt; c.z += c.vz * dt;
+  for (const c of FLOATERS) {
+    if (c.anchored) { c.vx += (c.homeX - c.x) * 0.6 * dt; c.vz += (c.homeZ - c.z) * 0.6 * dt; } // its anchor line pulls it back
+    c.x += ((c.drift ?? 0.08) + c.vx) * dt; c.z += c.vz * dt;
     const damp = Math.exp(-dt * 0.8);
     c.vx *= damp; c.vz *= damp;
     if (c.x > 14) c.x = -14;
@@ -425,7 +672,7 @@ function updateClues(t, dt) {
     const h = surfaceJS(c.x, c.z, t);
     tiltN.set(surfaceJS(c.x - e, c.z, t) - surfaceJS(c.x + e, c.z, t), 2 * e, surfaceJS(c.x, c.z - e, t) - surfaceJS(c.x, c.z + e, t)).normalize();
     tiltQ.setFromUnitVectors(upY, tiltN);
-    spinQ.setFromAxisAngle(upY, c.rot + Math.sin(t * 0.3 + c.x) * 0.2);
+    spinQ.setFromAxisAngle(upY, c.rot + Math.sin(t * 0.3 + c.x) * (c.sway ?? 0.2));
     c.group.quaternion.copy(tiltQ).multiply(spinQ);
     c.group.position.set(c.x, h + c.lift, c.z);
     if (c.group.userData.flag) c.group.userData.flag.rotation.y = Math.sin(t * 4) * 0.35; // flag flapping
@@ -434,7 +681,7 @@ function updateClues(t, dt) {
 
 // a splash shoves clues away too
 function pushClues(p, strength) {
-  for (const c of CLUES) {
+  for (const c of FLOATERS) {
     const dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz) + 0.001;
     if (d > 4) continue;
     const f = strength * 0.5 / (1 + d);
@@ -442,50 +689,132 @@ function pushClues(p, strength) {
   }
 }
 
-// ---------- the cursor stirs the water ----------
+// ---------- clicking ----------
 const raycaster = new THREE.Raycaster();
 const seaLevel = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const ndc = new THREE.Vector2();
 const hit = new THREE.Vector3();
-const lastDrop = new THREE.Vector3(1e9, 0, 0);
-let next = 0;
-
 function seaPoint(e) {
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   return raycaster.ray.intersectPlane(seaLevel, hit);
 }
-function drop(p, strength) {
-  ripples[next].set(p.x, p.z, waterUniforms.uTime.value, strength);
-  next = (next + 1) % MAX_RIPPLES;
-  lastDrop.copy(p);
-}
-// what's under the pointer: a fishing net (or one of its floats), a clue, or nothing
+// what's under the pointer: a fishing net (or one of its floats), a clue, a buoy or crate, the oil, or nothing
 function thingUnder(e) {
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const netHit = raycaster.intersectObjects(nets.flatMap(n => [n.mesh, ...n.buoys.map(b => b.m)]), false)[0];
-  const clueHits = CLUES.map(c => ({ c, hit: raycaster.intersectObject(c.group, true)[0] })).filter(h => h.hit);
+  const clueHits = FLOATERS.map(c => ({ c, hit: raycaster.intersectObject(c.group, true)[0] })).filter(h => h.hit);
   clueHits.sort((a, b) => a.hit.distance - b.hit.distance);
   const clueHit = clueHits[0];
-  if (clueHit && (!netHit || clueHit.hit.distance < netHit.distance)) return { clue: clueHit.c };
+  if (clueHit && (!netHit || clueHit.hit.distance < netHit.distance)) return clueHit.c.cause ? { cause: clueHit.c.cause } : { clue: clueHit.c };
   if (netHit) return { net: true };
+  if (raycaster.intersectObjects(pierPosts, false).length) return { pier: true };
+  const oilHit = raycaster.intersectObject(oil, false)[0];
+  if (oilHit && onOil(oilHit.point, waterTime())) return { oil: true };
   return null;
 }
-
-addEventListener('pointermove', e => {
+// a click and a drag both start with the pointer going down, so only a click that barely moved counts
+let downAt = null;
+renderer.domElement.addEventListener('pointermove', e => {
   if (WorldUI.isBusy()) return;
   renderer.domElement.classList.toggle('clickable', !!thingUnder(e));
-  const p = seaPoint(e);
-  if (p && p.distanceTo(lastDrop) > 0.6) drop(p, 0.5); // a little wake behind the cursor
 });
-renderer.domElement.addEventListener('pointerdown', e => {
+renderer.domElement.addEventListener('pointerdown', e => { downAt = { x: e.clientX, y: e.clientY }; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6 || WorldUI.isBusy()) return; // that was a drag to look around
   const thing = thingUnder(e);
   if (thing?.net) { WorldUI.causeList(NETS); return; }
+  if (thing?.pier) { WorldUI.causeList(PIER); return; }
+  if (thing?.oil) { WorldUI.causeList(OIL_SPILL); return; }
+  if (thing?.cause) { WorldUI.causeList(thing.cause === 'FISHING' ? FISHING : OVERFISHING); return; }
   if (thing?.clue) { showClue(thing.clue); return; }
   const p = seaPoint(e);
-  if (p) { drop(p, 1.6); pushNets(p, 1.6); pushClues(p, 1.6); } // a splash
+  if (p) { pushNets(p, 1.6); pushClues(p, 1.6); } // a click on open water nudges the things floating nearby
 });
+
+// ---------- the old hunting pier pop-up ----------
+const PIER = {
+  title: '🪵 An old hunting pier',
+  sub: 'Hunted at sea · animals it helped wipe out',
+  intro: 'These rotting posts are all that is left of a pier where hunting crews once landed. From places like this, sailors and hunters ' +
+         'went out to the islands, beaches and shallow seas, and killed sea animals far faster than they could have young. ' +
+         'Pick an animal to learn how hunting at sea played a part in its extinction.',
+  verb: 'How hunting at sea played a part',
+  victims: [
+    { id: 'stellersseacow', name: "Steller's Sea Cow", emoji: '🐋',
+      how: "Steller's sea cows were slow, gentle giants that grazed on kelp in shallow water around islands in the Bering Sea. " +
+           'Fur-hunting crews killed them for their meat and fat to feed their ships. Only 27 years after scientists first saw one in 1741, they were all gone.' },
+    { id: 'greatauk', name: 'Great Auk', emoji: '🐧',
+      how: 'Great auks could not fly, and came ashore only to breed on a few rocky islands. Sailors landed and killed them by the thousands ' +
+           'for their meat, eggs, oil and feathers. The last known pair was killed on Eldey Island, Iceland, in 1844.' },
+    { id: 'caribbeanmonkseal', name: 'Caribbean Monk Seal', emoji: '🦭',
+      how: 'Hunting crews sailed to the remote beaches and reefs where monk seals rested and killed them for the oil in their blubber. ' +
+           'Resting out in the open, they were easy to kill. The last one was seen in 1952.' },
+    { id: 'japanesesealion', name: 'Japanese Sea Lion', emoji: '🦭',
+      how: 'In the early 1900s hunters went out to the rocky islands where sea lions gathered to breed, and killed thousands for their oil, ' +
+           'skins and whiskers. The population crashed and never recovered.' },
+  ],
+};
+
+// ---------- the oil-spill pop-up ----------
+// None of the animals on this site was wiped out by a spill, but these three were killed for the oil in their bodies
+const OIL_SPILL = {
+  title: '🛢️ An oil spill',
+  sub: 'Oil · animals it helped wipe out',
+  intro: 'Oil spills coat sea animals and birds in sticky black oil and poison the water they live in. None of the animals on this site ' +
+         'disappeared because of a spill, but oil still played a part: people killed these animals for the oil in their bodies, boiling ' +
+         'down their fat to burn in lamps and grease machines. Pick an animal to learn more.',
+  verb: 'How oil played a part',
+  victims: [
+    { id: 'greatauk', name: 'Great Auk', emoji: '🐧',
+      how: 'Sailors and fishermen killed great auks by the thousands for their meat and feathers, and boiled down their fat for oil. ' +
+           'On some islands the oily bodies of dead auks were even burned as fuel. The last known pair was killed in Iceland in 1844.' },
+    { id: 'caribbeanmonkseal', name: 'Caribbean Monk Seal', emoji: '🦭',
+      how: 'For centuries these seals were killed for the oil in their blubber, which was burned in lamps and used to grease machines. ' +
+           'Resting on open beaches, they were easy to kill. The last one was seen in 1952.' },
+    { id: 'japanesesealion', name: 'Japanese Sea Lion', emoji: '🦭',
+      how: 'In the early 1900s thousands of Japanese sea lions were killed for the oil boiled out of their fat, as well as for their skins ' +
+           'and whiskers. The population crashed and never recovered.' },
+  ],
+};
+
+// ---------- the fishing-buoy pop-up ----------
+const FISHING = {
+  title: '🎣 A fishing buoy',
+  sub: 'Fishing grounds · animals it helped wipe out',
+  intro: 'Buoys like this mark where fishermen have set their nets and lines. Where people fished, the animals that lived there ' +
+         'were caught in the gear or killed as rivals for the catch. Pick an animal to learn how fishing played a part in its extinction.',
+  verb: 'How fishing played a part',
+  victims: [
+    { id: 'baiji', name: 'Baiji (Yangtze River Dolphin)', emoji: '🐬',
+      how: 'Fishermen on the Yangtze set long lines of sharp hooks across the river, and some used electric fishing, which stuns everything ' +
+           'nearby. Baiji were hooked, tangled or stunned and drowned. Fishing gear is thought to have killed more baiji than anything else.' },
+    { id: 'japanesesealion', name: 'Japanese Sea Lion', emoji: '🦭',
+      how: 'Fishermen saw sea lions as rivals for their catch. Many were killed to protect the fishing grounds, and others drowned in ' +
+           'gear set out around the islands where they lived.' },
+    { id: 'caribbeanmonkseal', name: 'Caribbean Monk Seal', emoji: '🦭',
+      how: 'As fishing spread across the Caribbean, fishermen killed the last monk seals they came across, seeing them as competition ' +
+           'for fish, and crowded the quiet beaches and reefs the seals needed.' },
+  ],
+};
+
+// ---------- the empty-crate pop-up ----------
+const OVERFISHING = {
+  title: '📦 An empty fish crate',
+  sub: 'Overfishing · animals it helped wipe out',
+  intro: 'When people catch fish faster than the fish can breed, the fish run out, and so does the food of every animal that eats them. ' +
+         'Pick an animal to learn how overfishing played a part in its extinction.',
+  verb: 'How overfishing played a part',
+  victims: [
+    { id: 'baiji', name: 'Baiji (Yangtze River Dolphin)', emoji: '🐬',
+      how: 'Heavy fishing emptied the Yangtze of many of the fish the baiji ate. With less and less food, the last baiji struggled to ' +
+           'survive, even before nets and boats took their toll.' },
+    { id: 'caribbeanmonkseal', name: 'Caribbean Monk Seal', emoji: '🦭',
+      how: 'Overfishing of the Caribbean\'s coral reefs took away much of the fish, eels and lobster that monk seals fed on, ' +
+           'leaving the last few seals with little to eat after hunting had already made them rare.' },
+  ],
+};
 
 // ---------- the fishing-net pop-up ----------
 // animals on this site that fishing nets helped drive to extinction
@@ -530,17 +859,25 @@ function showClue(c) {
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 1 / 30);
-  waterUniforms.uTime.value += dt;
-  updateNets(waterUniforms.uTime.value, dt);
-  updateClues(waterUniforms.uTime.value, dt);
-  renderer.render(scene, camera);
+  water.material.uniforms.time.value += dt * 0.6;
+  clouds.material.uniforms.uTime.value += dt;
+  blendMood(dt);
+  const t = waterTime();
+  updateNets(t, dt);
+  updateOil(t);
+  updateClues(t, dt);
+  controls.update();
+  composer.render();
 });
-
-addEventListener('resize', () => {
+function resize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-});
+  composer.setSize(innerWidth, innerHeight);
+  starPass.uniforms.uTexel.value.set(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio()));
+}
+addEventListener('resize', resize);
+resize();
 </script>
 </body>
 </html>

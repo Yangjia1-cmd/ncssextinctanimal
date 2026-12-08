@@ -10,7 +10,7 @@
     --paper: #f3ede1;
     --ink: #1d1a16;
     --muted: #6b6257;
-    --accent: #b5452b;
+    --accent: #1f5fa8;
     --glass: rgba(255, 255, 255, 0.28);
     --glass-edge: rgba(138, 127, 112, 0.6);
   }
@@ -61,8 +61,7 @@
     background: repeating-linear-gradient(170deg, transparent 0 18px, rgba(255, 255, 255, 0.25) 18px 20px);
     animation: current 6s linear infinite; }
   @keyframes current { to { background-position: 0 120px; } }
-  .river svg { position: absolute; width: 78%; left: 11%; top: 34%; animation: swim 5s ease-in-out infinite; }
-  .river .flukes { transform-box: view-box; transform-origin: 262px 72px; animation: kick 0.9s ease-in-out infinite; }
+  .river .swimmer { position: absolute; width: 74%; left: 13%; top: 16%; animation: swim 5s ease-in-out infinite; }
   @keyframes swim { 0%, 100% { transform: translate(-6%, 4%) rotate(-3deg); } 50% { transform: translate(6%, -6%) rotate(3deg); } }
   @keyframes kick { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(12deg); } }
   .bubble { position: absolute; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.7);
@@ -71,10 +70,12 @@
 
   body.alive .cube, body.alive .art, body.alive .lock { opacity: 0 !important; transition: opacity 0.8s; }
   body.alive .river { opacity: 1; transform: scale(1); }
-  @media (prefers-reduced-motion: reduce) { .river svg, .river .flukes, .river::before, .bubble { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .river .swimmer, .river::before, .bubble { animation: none; } }
 </style>
 <script src="found.js"></script>
 <script src="questions.js"></script>
+<script src="animalart.js"></script>
+<script src="skeletons.js"></script>
 </head>
 <body>
 <nav>
@@ -95,27 +96,7 @@
       <span class="bubble" style="left: 22%; bottom: 20%; animation-delay: 0s"></span>
       <span class="bubble" style="left: 70%; bottom: 14%; animation-delay: 1.3s"></span>
       <span class="bubble" style="left: 48%; bottom: 8%; animation-delay: 2.6s; width: 5px; height: 5px"></span>
-      <svg viewBox="0 0 300 130">
-        <defs>
-          <linearGradient id="skin" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#8f9ca6"/><stop offset="0.55" stop-color="#c9d2d8"/><stop offset="1" stop-color="#f3f6f7"/>
-          </linearGradient>
-        </defs>
-        <!-- flipper on the far side -->
-        <path d="M128 86 Q 126 104 112 114 Q 132 110 146 90 Z" fill="#7d8a94"/>
-        <!-- long, slightly upturned beak, rounded head, slim body -->
-        <path d="M8 60 Q 30 64 58 64 Q 74 46 110 42 Q 170 36 228 54 Q 252 62 266 70
-                 Q 252 82 228 88 Q 170 102 112 96 Q 78 92 60 76 Q 32 74 10 66 Z" fill="url(#skin)"/>
-        <!-- low triangular dorsal fin -->
-        <path d="M176 44 Q 192 26 206 22 Q 202 38 210 50 Z" fill="#8f9ca6"/>
-        <!-- near flipper -->
-        <path d="M118 84 Q 122 106 140 118 Q 146 100 140 86 Z" fill="#a3afb8"/>
-        <!-- tail flukes -->
-        <g class="flukes"><path d="M258 72 Q 280 52 298 48 Q 290 66 296 72 Q 290 80 298 98 Q 280 92 258 74 Z" fill="#8f9ca6"/></g>
-        <!-- tiny eye and mouth line -->
-        <circle cx="72" cy="62" r="2.2" fill="#2a2f33"/>
-        <path d="M14 64 Q 40 68 62 70" stroke="#7d8a94" stroke-width="1.5" fill="none"/>
-      </svg>
+      <img class="swimmer" alt="A living baiji swimming"> <!-- the baiji drawing, set once the page loads -->
     </div>
   </div>
   <article>
@@ -125,5 +106,6 @@
   </article>
 </main>
 <script>QA.mount('baiji', document.getElementById('questions'));</script>
+<script>document.querySelector('.river .swimmer').src = AnimalArt['Baiji (Yangtze River Dolphin)'].alive; // alive in its river</script>
 </body>
 </html>

@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Water Sketch</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1622; color: #f3efe6; font-family: Georgia, serif; }
+  canvas { display: block; touch-action: none; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  .panel { position: fixed; left: 16px; bottom: 16px; display: grid; gap: 8px; padding: 12px 14px; max-width: calc(100vw - 32px);
+    background: rgba(8, 14, 22, 0.55); border: 1px solid rgba(243, 239, 230, 0.35); border-radius: 10px; backdrop-filter: blur(6px); }
+  .panel h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  .panel p { margin: 0; font: 12px ui-monospace, Menlo, Consolas, monospace; color: #c9d2da; }
+  .moods { display: flex; flex-wrap: wrap; gap: 6px; }
+  .moods button { padding: 6px 10px; font: 600 12px ui-monospace, Menlo, Consolas, monospace; color: #f3efe6; cursor: pointer;
+    background: transparent; border: 1px solid rgba(243, 239, 230, 0.5); border-radius: 6px; }
+  .moods button:hover { background: rgba(243, 239, 230, 0.15); }
+  .moods button.on { background: #f3efe6; color: #0b1622; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div class="panel">
+  <h1>Water sketch</h1>
+  <p>drag to look around · scroll to move closer</p>
+  <div class="moods">
+    <button data-mood="golden" class="on">Golden hour</button>
+    <button data-mood="swells">Soft swells</button>
+    <button data-mood="glitter">Sun glitter</button>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { Water } from 'three/addons/objects/Water.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// A standalone sketch of realistic water (not part of the site). The sea mirrors everything above it: the sky,
+// the sun, a row of old posts and the islands on the horizon, all broken up by the moving surface. Three moods,
+// from three reference photos: golden reflections at sunset, soft rolling swells, and sun glitter.
+
+// ---------- renderer, scene, camera ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.55;
+// where a ripple bends the reflection past what the mirror drew, show a soft sea-sky tone rather than black specks
+renderer.setClearColor(0x7c8f9c);
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.5, 20000);
+camera.position.set(0, 16, 46);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0, -18);
+controls.maxPolarAngle = Math.PI * 0.495; // stay above the water
+controls.minDistance = 15; controls.maxDistance = 220;
+controls.enableDamping = true;
+controls.update();
+
+// ---------- the sky ----------
+const sky = new Sky();
+sky.scale.setScalar(10000);
+scene.add(sky);
+const sun = new THREE.Vector3();
+const pmrem = new THREE.PMREMGenerator(renderer);
+const skyScene = new THREE.Scene();
+let envTarget = null;
+
+// ---------- clouds ----------
+// a dome of soft, drifting clouds lit by the sun: golden underneath at sunset, white by day. Their reflections
+// are what paint the water in streaks of gold.
+const clouds = new THREE.Mesh(new THREE.SphereGeometry(4000, 64, 32, 0, Math.PI * 2, 0, Math.PI * 0.5), new THREE.ShaderMaterial({
+  side: THREE.BackSide, transparent: true, depthWrite: false,
+  uniforms: { uSun: { value: new THREE.Vector3() }, uSunColor: { value: new THREE.Color() }, uCover: { value: 0.5 }, uTime: { value: 0 }, uBright: { value: 1 } },
+  vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform vec3 uSun; uniform vec3 uSunColor; uniform float uCover; uniform float uTime; uniform float uBright; varying vec3 vDir;
+    float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h(i), h(i + vec2(1, 0)), u.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), u.x), u.y); }
+    float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { v += a * n(p); p = p * 2.03 + 11.7; a *= 0.5; } return v; }
+    void main() {
+      if (vDir.y < 0.005) discard;
+      vec2 p = vDir.xz / (vDir.y + 0.12) * 1.6 + vec2(uTime * 0.01, 0.0);   // a flat layer of cloud, seen in perspective
+      float c = fbm(p);
+      float d = smoothstep(1.0 - uCover, 1.0 - uCover + 0.28, c);
+      float toSun = max(dot(vDir, normalize(uSun)), 0.0);
+      float low = smoothstep(0.35, 0.0, uSun.y);                           // how low the sun is: 1 at sunset
+      // lit edges toward the sun, darker cores; at sunset everything takes the sun's color
+      vec3 lit = mix(vec3(1.0), uSunColor * 1.6, low) * (0.7 + 0.8 * pow(toSun, 6.0));
+      vec3 shade = mix(vec3(0.55, 0.6, 0.68), uSunColor * 0.55 + vec3(0.12, 0.1, 0.14), low);
+      vec3 col = mix(lit, shade, smoothstep(0.55, 0.95, c) * 0.7) * uBright;
+      float fade = smoothstep(0.0, 0.08, vDir.y);                            // thin out toward the horizon
+      gl_FragColor = vec4(col, d * fade * 0.92);
+    }`,
+}));
+scene.add(clouds);
+
+// ---------- the water ----------
+// a normal map of small waves; three.js's own, with a hand-made stand-in if it can't be loaded
+function fallbackNormals() {
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d'), img = g.createImageData(N, N);
+  const h = (x, y) => { let v = 0; for (const [a, kx, ky, p] of [[1, 3, 1, 0], [0.7, -2, 4, 1.3], [0.5, 5, -3, 2.1], [0.35, 7, 6, 0.4], [0.25, -9, 5, 3.3]]) v += a * Math.sin((kx * x + ky * y) / N * Math.PI * 2 + p); return v; };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = h(x + 1, y) - h(x - 1, y), dy = h(x, y + 1) - h(x, y - 1), i = (y * N + x) * 4;
+    img.data[i] = 128 - dx * 40; img.data[i + 1] = 128 - dy * 40; img.data[i + 2] = 255; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return new THREE.CanvasTexture(c);
+}
+const waterNormals = new THREE.TextureLoader().load('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/textures/waternormals.jpg',
+  undefined, undefined, () => { water.material.uniforms.normalSampler.value = Object.assign(fallbackNormals(), { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping }); });
+waterNormals.wrapS = waterNormals.wrapT = THREE.RepeatWrapping;
+
+const water = new Water(new THREE.PlaneGeometry(6000, 6000, 600, 600), {
+  textureWidth: 1024, textureHeight: 1024,
+  waterNormals, sunDirection: new THREE.Vector3(), sunColor: 0xffffff, waterColor: 0x0d3442,
+  distortionScale: 4, fog: false,
+});
+water.rotation.x = -Math.PI / 2;
+scene.add(water);
+
+// Add to three.js's water: long rolling swells that lift the surface (and tilt how it reflects), and a layer of
+// sun glitter: tiny facets that catch the sun so brightly they twinkle.
+const extra = { swell: { value: 0.6 }, glint: { value: 0.5 }, glintSize: { value: 4.0 }, ripple: { value: 0.3 } };
+Object.assign(water.material.uniforms, { uSwell: extra.swell, uGlint: extra.glint, uGlintSize: extra.glintSize, uRipple: extra.ripple });
+const SWELL_GLSL = `
+  uniform float uSwell;
+  // three long swells; returns the height and, in .yz, its slope
+  vec3 swell(vec2 p, float t) {
+    vec3 s = vec3(0.0);
+    vec4 W[3]; W[0] = vec4(0.62, 0.78, 46.0, 1.0); W[1] = vec4(0.95, 0.3, 31.0, 0.6); W[2] = vec4(0.2, 0.98, 22.0, 0.35);
+    for (int i = 0; i < 3; i++) {
+      vec2 d = normalize(W[i].xy); float k = 6.2832 / W[i].z, a = W[i].w * uSwell;
+      float ph = dot(d, p) * k - sqrt(9.8 * k) * t + float(i) * 1.7;
+      float c = pow(0.5 + 0.5 * sin(ph), 1.6);          // rounded crests, wide troughs
+      s.x += a * (c * 2.0 - 1.0);
+      s.yz += a * 1.6 * pow(0.5 + 0.5 * sin(ph), 0.6) * cos(ph) * k * d;
+    }
+    return s;
+  }`;
+water.material.onBeforeCompile = shader => {
+  // a vertex varying for the swell slope, worked out where the surface is lifted
+  shader.vertexShader = shader.vertexShader
+    .replace('void main() {', `${SWELL_GLSL}\nvarying vec2 vSwellSlope;\nvoid main() {`)
+    .replace('vec4 mvPosition =  modelViewMatrix * vec4( position, 1.0 );', `
+      vec3 sw = swell(worldPosition.xz, time);
+      float fade = 1.0 - smoothstep(250.0, 900.0, length(worldPosition.xz - cameraPosition.xz)); // swells settle into the distance
+      vec3 lifted = position + vec3(0.0, 0.0, sw.x * fade);   // the plane is turned flat, so its local z is up
+      vSwellSlope = sw.yz * fade;
+      vec4 mvPosition = modelViewMatrix * vec4(lifted, 1.0);`)
+    .replace('vec4 mvPosition = modelViewMatrix * vec4( position, 1.0 );', `
+      vec3 sw = swell(worldPosition.xz, time);
+      float fade = 1.0 - smoothstep(250.0, 900.0, length(worldPosition.xz - cameraPosition.xz));
+      vec3 lifted = position + vec3(0.0, 0.0, sw.x * fade);
+      vSwellSlope = sw.yz * fade;
+      vec4 mvPosition = modelViewMatrix * vec4(lifted, 1.0);`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('varying vec4 worldPosition;', `varying vec4 worldPosition;
+      varying vec2 vSwellSlope;
+      uniform float uGlint;
+      uniform float uGlintSize;
+      uniform float uRipple;
+      // glassy ripples a couple of meters across: several crossing wave trains, gently warped so they wobble
+      // into rounded cells like a calm evening sea. Returns their slope.
+      vec2 ripples(vec2 p, float t) {
+        p += vec2(sin(p.y * 0.21 + t * 0.3) + 0.6 * sin(p.y * 0.53 - p.x * 0.31 + t * 0.4), sin(p.x * 0.17 - t * 0.25) + 0.6 * sin(p.x * 0.47 + p.y * 0.29 - t * 0.35)) * 2.2;
+        vec2 g = vec2(0.0);
+        vec4 R[5];
+        R[0] = vec4(0.10, 1.00, 2.6, 1.0); R[1] = vec4(0.45, 0.89, 1.9, 0.8); R[2] = vec4(-0.35, 0.94, 3.4, 0.7);
+        R[3] = vec4(0.80, 0.60, 1.3, 0.45); R[4] = vec4(-0.75, 0.66, 1.1, 0.35);
+        for (int i = 0; i < 5; i++) {
+          vec2 d = normalize(R[i].xy); float k = 6.2832 / R[i].z;
+          float ph = dot(d, p) * k - sqrt(9.8 * k) * t * 0.35 + float(i) * 2.1;
+          g += d * cos(ph) * R[i].w;
+        }
+        return g;
+      }`)
+    // tilt the little waves by the slope of the swell they ride on
+    .replace('vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );',
+             `vec2 rip = ripples(worldPosition.xz, time) * uRipple / (1.0 + length(worldPosition.xyz - eye) * 0.012); // calmer far off
+              vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) + vec3(-vSwellSlope.x - rip.x, 0.0, -vSwellSlope.y - rip.y) * 2.0 );`)
+    // sun glitter: a finer layer of facets, each catching the sun as a sharp point of light
+    .replace('vec3 outgoingLight = albedo;', `vec3 outgoingLight = albedo;
+      // two fine layers multiplied, so only scattered points line up just right with the sun
+      vec4 fineA = getNoise(worldPosition.xz * size * uGlintSize + vec2(time * 0.9, -time * 0.5));
+      vec4 fineB = getNoise(worldPosition.xz * size * uGlintSize * 2.7 - vec2(time * 0.6, time * 0.8));
+      vec3 facet = normalize((fineA.xzy + fineB.xzy) * vec3(3.2, 1.0, 3.2) + vec3(-vSwellSlope.x - rip.x, 0.0, -vSwellSlope.y - rip.y) * 2.0);
+      float hit = max(0.0, dot(eyeDirection, normalize(reflect(-sunDirection, facet))));
+      float sparkle = pow(hit, 900.0) * step(0.72, fineB.w * 0.5 + 0.5);   // only some facets flash at once
+      outgoingLight += sunColor * uGlint * sparkle * 40.0 / (1.0 + distance * 0.006);`);
+  water.userData.shader = shader;
+};
+
+// ---------- things above the water, for it to reflect ----------
+// a row of old wooden posts from a broken pier, and low islands on the horizon
+const wood = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.95 });
+for (let i = 0; i < 7; i++) {
+  const h = 4.5 + Math.random() * 2.5;
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, h, 10), wood);
+  post.position.set(-26 + i * 6.5 + (Math.random() - 0.5), h / 2 - 1.8, -12 - i * 7);
+  post.rotation.z = (Math.random() - 0.5) * 0.12;
+  scene.add(post);
+}
+const land = new THREE.MeshStandardMaterial({ color: 0x1a2027, roughness: 1 });
+for (const [x, z, w, h] of [[-1100, -2700, 520, 34], [-760, -2650, 300, 52], [-420, -2750, 380, 26], [760, -2550, 620, 46], [1150, -2600, 340, 70], [1500, -2450, 420, 30]]) {
+  const isle = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), land);
+  { // a lumpy ridge rather than a smooth dome
+    const p = isle.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setY(i, y * (0.75 + 0.35 * Math.sin(p.getX(i) * 9 + x) * Math.sin(p.getZ(i) * 5))); }
+    isle.geometry.computeVertexNormals();
+  }
+  isle.scale.set(w, h, w * 0.3);
+  isle.position.set(x, -2, z);
+  scene.add(isle);
+}
+scene.add(new THREE.HemisphereLight(0xffffff, 0x223344, 0.6));
+const sunLight = new THREE.DirectionalLight(0xffffff, 2);
+scene.add(sunLight);
+
+// ---------- after the render: bloom, and star-shaped sparkles on the brightest glints ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const StarShader = {
+  uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2() }, uStrength: { value: 0.6 }, uThreshold: { value: 1.6 }, uExposure: { value: 0.5 },
+              uTint: { value: new THREE.Color(1, 1, 1) }, uSat: { value: 1 } }, // a color grade, like a photographer's
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform vec2 uTexel; uniform float uStrength; uniform float uThreshold; uniform float uExposure; uniform vec3 uTint; uniform float uSat; varying vec2 vUv;
+    // only what's still far brighter than white after exposure (the sun's glints, not the bright sky) makes a star
+    vec3 bright(vec2 uv) { vec3 c = texture2D(tDiffuse, uv).rgb * uExposure; return max(c - uThreshold, 0.0); }
+    void main() {
+      vec3 base = texture2D(tDiffuse, vUv).rgb;
+      vec3 star = vec3(0.0);
+      // four streaks through each very bright point: across, up and down, and both diagonals
+      vec2 dirs[4]; dirs[0] = vec2(1.0, 0.0); dirs[1] = vec2(0.0, 1.0); dirs[2] = vec2(0.7071, 0.7071); dirs[3] = vec2(0.7071, -0.7071);
+      for (int d = 0; d < 4; d++) {
+        float len = d < 2 ? 1.0 : 0.6; // the diagonal rays are shorter
+        for (int i = 1; i <= 14; i++) {
+          float f = float(i);
+          vec2 off = dirs[d] * uTexel * f * 2.0;
+          float w = exp(-f * 0.28 / len);
+          star += (bright(vUv + off) + bright(vUv - off)) * w;
+        }
+      }
+      vec3 col = base * uTint;
+      col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, uSat); // richer color
+      gl_FragColor = vec4(col + star * uStrength * 0.08 / uExposure, 1.0);
+    }`,
+};
+const starPass = new ShaderPass(StarShader);
+composer.addPass(starPass);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.18, 0.2, 8.0); // only the brightest glints glow
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ---------- the three moods ----------
+const MOODS = {
+  golden:  { elevation: 2.5, azimuth: 182, turbidity: 6, rayleigh: 3, mie: 0.004, mieG: 0.9, exposure: 0.42, cover: 0.5, cloudBright: 1.3, tint: new THREE.Color(1, 1, 1), sat: 1.05,
+             water: new THREE.Color(0x0e3a48), sunColor: new THREE.Color(0xffa64a), distortion: 7, size: 3.5, swell: 0.3, glint: 0.3, star: 0.35, glintSize: 3, ripple: 0.34 },
+  swells:  { elevation: 38, azimuth: 160, turbidity: 1.6, rayleigh: 2.4, mie: 0.003, mieG: 0.8, exposure: 0.32, cover: 0.28, cloudBright: 2.4, tint: new THREE.Color(0.8, 0.92, 1.18), sat: 1.3,
+             water: new THREE.Color(0x24466e), sunColor: new THREE.Color(0xffffff), distortion: 3, size: 1.8, swell: 1.4, glint: 0.35, star: 0.25, glintSize: 3, ripple: 0.07 },
+  glitter: { elevation: 24, azimuth: 178, turbidity: 1.8, rayleigh: 2.6, mie: 0.004, mieG: 0.85, exposure: 0.22, cover: 0.12, cloudBright: 2.4, tint: new THREE.Color(0.86, 0.88, 1.24), sat: 1.5,
+             water: new THREE.Color(0x284c80), sunColor: new THREE.Color(0xfff6e8), distortion: 4, size: 5.0, swell: 0.4, glint: 8.0, star: 1.1, glintSize: 9, ripple: 0.16 },
+};
+const now = { ...MOODS.golden, water: MOODS.golden.water.clone(), sunColor: MOODS.golden.sunColor.clone(), tint: MOODS.golden.tint.clone() };
+let target = MOODS.golden, skyDirty = true;
+{ const m = new URLSearchParams(location.search).get('mood'); // e.g. sketchwater.html?mood=glitter
+  if (MOODS[m]) { target = MOODS[m]; Object.assign(now, { ...MOODS[m], water: MOODS[m].water.clone(), sunColor: MOODS[m].sunColor.clone(), tint: MOODS[m].tint.clone() });
+    document.querySelectorAll('[data-mood]').forEach(x => x.classList.toggle('on', x.dataset.mood === m)); }
+  // any setting can be tried out from the address too, e.g. ?mood=swells&exposure=0.1&rayleigh=4 (for tuning)
+  for (const [k, v] of new URLSearchParams(location.search)) if (k in now && typeof now[k] === 'number') { now[k] = +v; target = { ...target, [k]: +v }; }
+  if (new URLSearchParams(location.search).has('noclouds')) clouds.visible = false; }
+for (const b of document.querySelectorAll('[data-mood]')) b.addEventListener('click', () => {
+  document.querySelectorAll('[data-mood]').forEach(x => x.classList.toggle('on', x === b));
+  target = MOODS[b.dataset.mood];
+});
+
+// glide every setting toward the chosen mood
+function blendMood(dt) {
+  const k = Math.min(1, dt * 1.5);
+  let moved = false;
+  for (const key of ['elevation', 'azimuth', 'turbidity', 'rayleigh', 'mie', 'mieG', 'exposure', 'cover', 'cloudBright', 'distortion', 'size', 'swell', 'glint', 'star', 'glintSize', 'ripple', 'sat']) {
+    const d = target[key] - now[key];
+    if (Math.abs(d) > 1e-4) { now[key] += d * k; moved = true; }
+  }
+  now.water.lerp(target.water, k); now.sunColor.lerp(target.sunColor, k); now.tint.lerp(target.tint, k);
+  if (moved) skyDirty = true;
+  // the sky, and the sun's place in it
+  const u = sky.material.uniforms;
+  u.turbidity.value = now.turbidity; u.rayleigh.value = now.rayleigh; u.mieCoefficient.value = now.mie; u.mieDirectionalG.value = now.mieG;
+  sun.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - now.elevation), THREE.MathUtils.degToRad(now.azimuth));
+  u.sunPosition.value.copy(sun);
+  // the water
+  const w = water.material.uniforms;
+  w.sunDirection.value.copy(sun).normalize();
+  w.sunColor.value.copy(now.sunColor);
+  w.waterColor.value.copy(now.water);
+  w.distortionScale.value = now.distortion;
+  w.size.value = now.size;
+  extra.swell.value = now.swell; extra.glint.value = now.glint; extra.glintSize.value = now.glintSize; extra.ripple.value = now.ripple;
+  starPass.uniforms.uStrength.value = now.star;
+  starPass.uniforms.uExposure.value = now.exposure;
+  starPass.uniforms.uTint.value.copy(now.tint); starPass.uniforms.uSat.value = now.sat;
+  bloom.threshold = 2.2 / now.exposure; // likewise, glow only from what's far brighter than white once exposed
+  const cu = clouds.material.uniforms;
+  cu.uSun.value.copy(sun); cu.uSunColor.value.copy(now.sunColor); cu.uCover.value = now.cover; cu.uBright.value = now.cloudBright;
+  renderer.toneMappingExposure = now.exposure;
+  sunLight.position.copy(sun).multiplyScalar(100);
+  sunLight.color.copy(now.sunColor);
+  // refresh the sky's light on the posts and islands now and then, not every frame
+  if (skyDirty && (performance.now() - (blendMood.last || 0) > 400)) {
+    blendMood.last = performance.now(); skyDirty = false;
+    if (envTarget) envTarget.dispose();
+    skyScene.add(sky);
+    envTarget = pmrem.fromScene(skyScene);
+    scene.add(sky);
+    scene.environment = envTarget.texture;
+  }
+}
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 1 / 30);
+  water.material.uniforms.time.value += dt * 0.6;
+  clouds.material.uniforms.uTime.value += dt;
+  blendMood(dt);
+  controls.update();
+  composer.render();
+});
+function resize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  starPass.uniforms.uTexel.value.set(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio()));
+}
+addEventListener('resize', resize);
+resize();
+</script>
+</body>
+</html>

@@ -28,7 +28,7 @@
 <body>
 <a class="back" href="index.html#field">← Back to the field</a>
 <div class="label"><h1>Grassland</h1><p>Open plains and meadows</p></div>
-<div class="hint">🏹 click an arrow</div>
+<div class="hint">click the arrows, fire, fences, flies, cages and storm</div>
 <script src="found.js"></script>
 <script src="questions.js"></script>
 <script src="worldui.js"></script>
@@ -108,6 +108,18 @@ simTex.magFilter = simTex.minFilter = THREE.LinearFilter;
 // the field is dead and wilted, exactly like the one at the start of the game
 const DEAD = THREE.DataUtils.toHalfFloat(1);
 
+// what has happened to the land, cell by cell: R = burnt by the wildfire, G = fenced off and cleared for farming (0-255)
+const landData = new Uint8Array(cells * 4);
+const landTex = new THREE.DataTexture(landData, SIM_NX, SIM_NZ, THREE.RGBAFormat);
+landTex.magFilter = landTex.minFilter = THREE.LinearFilter;
+landTex.needsUpdate = true;
+let landDirty = false;
+// the cell under a spot on the field, or -1 off the field
+function cellAt(x, z) {
+  const i = Math.floor((x - minX) / cellW), j = Math.floor((z - minZ) / cellD);
+  return i < 0 || j < 0 || i >= SIM_NX || j >= SIM_NZ ? -1 : j * SIM_NX + i;
+}
+
 function stepGrass(dt, pushers) {
   forceX.fill(0);
   forceZ.fill(0);
@@ -162,6 +174,7 @@ const grassUniforms = {
   uFieldMin: { value: new THREE.Vector2(minX, minZ) },
   uFieldSize: { value: new THREE.Vector2(FIELD_W, FIELD_D) },
   uTime: { value: 0 },
+  uLand: { value: landTex },
 };
 
 // the soil is gray where the grass has died
@@ -171,15 +184,23 @@ ground.material.onBeforeCompile = shader => {
     .replace('#include <common>', '#include <common>\nvarying vec2 vGroundXZ;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundXZ = (modelMatrix * vec4(position, 1.0)).xz;');
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform sampler2D uSim;\nuniform vec2 uFieldMin;\nuniform vec2 uFieldSize;\nvarying vec2 vGroundXZ;')
+    .replace('#include <common>', '#include <common>\nuniform sampler2D uSim;\nuniform sampler2D uLand;\nuniform vec2 uFieldMin;\nuniform vec2 uFieldSize;\nvarying vec2 vGroundXZ;')
     .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
       vec2 guv = (vGroundXZ - uFieldMin) / uFieldSize;
       float dead = all(greaterThan(guv, vec2(0.0))) && all(lessThan(guv, vec2(1.0))) ? texture2D(uSim, guv).z : 0.0;
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), dead);`);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), dead);
+      vec4 land = all(greaterThan(guv, vec2(0.0))) && all(lessThan(guv, vec2(1.0))) ? texture2D(uLand, guv) : vec4(0.0);
+      // inside a closed fence: bare dirt, lighter and darker in uneven clods
+      float clod = 0.5 + 0.5 * sin(vGroundXZ.x * 5.3 + sin(vGroundXZ.y * 2.1) * 2.0) * sin(vGroundXZ.y * 4.7 + sin(vGroundXZ.x * 1.7) * 2.0);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.21, 0.14, 0.08), vec3(0.36, 0.27, 0.17), clod), land.g);
+      // burnt ground: black ash, a little uneven
+      float ashVar = 0.5 + 0.5 * sin(vGroundXZ.x * 7.1 + sin(vGroundXZ.y * 3.0)) * sin(vGroundXZ.y * 6.3);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.015), vec3(0.07), ashVar), land.r);`);
 };
 
 const BEND_DECLS = /* glsl */`
   uniform sampler2D uSim;
+  uniform sampler2D uLand;
   uniform vec2 uFieldMin;
   uniform vec2 uFieldSize;
   uniform float uTime;
@@ -202,6 +223,8 @@ const BEND_BODY = flower => /* glsl */`
   vec2 wind = vec2(0.95, 0.3) * (0.06 + 0.22 * gust);
   vec2 B = aLean * (1.0 + 2.0 * dead) + push + wind;
   float H = aHeight * (1.0 - 0.25 * dead);
+  vec4 land = texture2D(uLand, (aOffset.xz - uFieldMin) / uFieldSize);
+  H *= (1.0 - 0.85 * land.r) * (1.0 - land.g); // burnt down to stubble, or grazed and ploughed away
   float bl = length(B);
   vec3 bendDir = bl > 1e-4 ? vec3(B.x, 0.0, B.y) / bl : vec3(1.0, 0.0, 0.0);
   float b = clamp(bl, 1e-3, 1.5);
@@ -227,6 +250,8 @@ const BEND_BODY = flower => /* glsl */`
   vGrass = mix(rootCol, tipCol, smoothstep(0.0, 1.0, s));
   `}
   vGrass = mix(vGrass, vec3(dot(vGrass, vec3(0.2126, 0.7152, 0.0722))), dead);
+  vGrass = mix(vGrass, vec3(0.02), land.r);                // charred
+  gPos.y -= 0.15 * smoothstep(0.6, 1.0, land.g);          // turned to dirt: whatever's left sinks out of sight
 `;
 
 function makeBendMaterial(flower) {
@@ -486,6 +511,7 @@ const arrowUp = new THREE.Vector3(0, 1, 0), arrowDir = new THREE.Vector3(), arro
 const impacts = []; // short pushes on the grass where an arrow lands
 
 function shoot(arrow, from, to, flightTime, delay) {
+  arrow.fire = false;
   arrow.pos.copy(from);
   // aim so gravity brings it down on the target after flightTime seconds
   arrow.vel.set((to.x - from.x) / flightTime, (to.y - from.y + 0.5 * GRAVITY * flightTime * flightTime) / flightTime, (to.z - from.z) / flightTime);
@@ -504,10 +530,15 @@ function volley() {
   const target = new THREE.Vector3(rand(-7, 7), -0.25, rand(-6, 3.5));
   const from = new THREE.Vector3(side * rand(16, 19), 1.6, target.z + rand(-4, 4));
   const flight = rand(1.1, 1.4);
+  // the third pair (and the second pair after each storm) carries one fire arrow, aimed at the left half of the field
+  volleysFired++;
+  const fireNow = !fireArrowShot && volleysFired >= 3;
+  if (fireNow) target.set(rand(-7, -1.5), -0.25, rand(-4.5, 2));
   free.forEach((a, i) => {
     const t = target.clone().add(new THREE.Vector3(rand(-1.2, 1.2), 0, rand(-0.9, 0.9)));
     shoot(a, from.clone().add(new THREE.Vector3(0, 0, i * 0.6 - 0.3)), t, flight + i * 0.05, i * rand(0.12, 0.3));
   });
+  if (fireNow) { free[0].fire = true; fireArrowShot = true; }
 }
 
 function updateArrows(dt) {
@@ -524,6 +555,7 @@ function updateArrows(dt) {
       a.vel.y -= GRAVITY * dt;
       a.pos.addScaledVector(a.vel, dt);
       a.g.quaternion.copy(arrowQ.setFromUnitVectors(arrowUp, arrowDir.copy(a.vel).normalize())); // point along its flight
+      if (a.fire) for (let k = 0; k < 3; k++) flame(a.pos.x - arrowDir.x * 0.18, a.pos.y - arrowDir.y * 0.18, a.pos.z - arrowDir.z * 0.18, 0.7); // its burning tip
       if (a.pos.y <= -0.25) { // buried its head in the ground
         a.pos.y = -0.25;
         a.state = 'stuck';
@@ -531,6 +563,7 @@ function updateArrows(dt) {
         a.stuckQ = a.g.quaternion.clone();
         a.wobbleAxis = new THREE.Vector3(-a.vel.z, 0, a.vel.x).normalize();
         impacts.push({ x: a.pos.x, z: a.pos.z, vx: a.vel.x * 0.3, vz: a.vel.z * 0.3, t: 0 });
+        if (a.fire) { ignite(a.pos.x, a.pos.z); a.fire = false; } // the grass catches
       }
     } else if (a.state === 'stuck') {
       a.t += dt;
@@ -550,6 +583,556 @@ function updateArrows(dt) {
     impacts[i].t += dt;
     if (impacts[i].t > 0.35) impacts.splice(i, 1);
   }
+}
+
+// ---------- wildfire ----------
+// One arrow is a fire arrow. Where it lands the grass catches: a ring of flames creeps outward, leaving black,
+// burnt ground behind it, until it has burnt a patch about 5 meters across. Then it keeps burning there,
+// flickering and smoking, until the next rainstorm puts it out: the flames die in a hiss of steam and the
+// grass grows back. A few seconds after the storm clears, another fire arrow comes.
+const FIRE = { lit: false, x: 0, z: 0, r: 0, R: 2.4, seed: 0, acc: 0, smokeAcc: 0, burntUpTo: 0, steam: 0, regrowing: false };
+const REGROW_TIME = 12; // seconds for burnt ground to grow back
+let fireArrowShot = false, volleysFired = 0;
+
+const glowTexture = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.35, 'rgba(255, 255, 255, 0.7)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
+function makeParticles(count, size, blending) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3).fill(-50), 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage)); // rgb + alpha
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size, map: glowTexture, vertexColors: true, transparent: true, depthWrite: false, blending }));
+  pts.frustumCulled = false;
+  scene.add(pts);
+  return { pts, list: Array.from({ length: count }, () => ({ life: 0 })), next: 0 };
+}
+const flames = makeParticles(800, 0.34, THREE.AdditiveBlending);
+const smoke = makeParticles(300, 0.95, THREE.NormalBlending);
+function spawnParticle(sys, p) {
+  const q = sys.list[sys.next];
+  sys.next = (sys.next + 1) % sys.list.length;
+  Object.assign(q, p);
+  q.max = q.life;
+}
+function flame(x, y, z, big = 1) {
+  spawnParticle(flames, { x, y, z, vx: rand(-0.15, 0.15), vy: rand(0.7, 1.5) * big, vz: rand(-0.15, 0.15), life: rand(0.35, 0.8) * big });
+}
+const fireLight = new THREE.PointLight(0xffa040, 0, 9, 2);
+fireLight.position.y = 0.8;
+scene.add(fireLight);
+
+// how far the fire has reached in each direction: wavy, so the burnt patch isn't a perfect circle
+const fireEdge = a => FIRE.r * (1 + 0.22 * Math.sin(3 * a + FIRE.seed) + 0.12 * Math.sin(5 * a + FIRE.seed * 2.3) + 0.06 * Math.sin(11 * a + FIRE.seed * 4.1));
+function ignite(x, z) {
+  Object.assign(FIRE, { lit: true, x, z, r: 0.25, seed: Math.random() * 6.28, burntUpTo: 0, regrowing: false });
+  fireLight.position.set(x, 0.8, z);
+}
+// the rain puts it out
+function douse() {
+  FIRE.lit = false;
+  FIRE.steam = 3;        // seconds of steam rising off the wet ashes
+  FIRE.regrowing = true; // and the grass starts to grow back
+}
+// after a storm clears, the next pair of arrows can carry fire again
+function rearmFire() {
+  fireArrowShot = false;
+  volleysFired = 1;
+}
+
+function updateFire(dt, t) {
+  if (FIRE.lit && STORM.intensity > 0.35) douse();
+  if (FIRE.lit) {
+    FIRE.r = Math.min(FIRE.R, FIRE.r + dt * 0.15); // creeps outward about 15 cm a second
+    // blacken the ground the fire has reached (no need once it has stopped spreading)
+    if (FIRE.burntUpTo < FIRE.R) {
+      const reach = FIRE.r * 1.5;
+      const i0 = Math.max(0, Math.floor((FIRE.x - reach - minX) / cellW)), i1 = Math.min(SIM_NX - 1, Math.floor((FIRE.x + reach - minX) / cellW));
+      const j0 = Math.max(0, Math.floor((FIRE.z - reach - minZ) / cellD)), j1 = Math.min(SIM_NZ - 1, Math.floor((FIRE.z + reach - minZ) / cellD));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const dx = minX + (i + 0.5) * cellW - FIRE.x, dz = minZ + (j + 0.5) * cellD - FIRE.z;
+        const e = fireEdge(Math.atan2(dz, dx));
+        const v = Math.round(255 * (1 - THREE.MathUtils.smoothstep(Math.hypot(dx, dz), e * 0.8, e)));
+        const k = (j * SIM_NX + i) * 4;
+        if (v > landData[k]) { landData[k] = v; landDirty = true; }
+      }
+      FIRE.burntUpTo = FIRE.r;
+    }
+    // flames: mostly along the burning front, some still flickering inside the burnt patch
+    const spreading = FIRE.r < FIRE.R;
+    for (FIRE.acc += dt * 170; FIRE.acc >= 1; FIRE.acc--) {
+      const a = rand(0, Math.PI * 2), front = Math.random() < (spreading ? 0.75 : 0.5);
+      const d = front ? fireEdge(a) * rand(0.85, 1.02) : fireEdge(a) * Math.sqrt(Math.random()) * 0.85;
+      flame(FIRE.x + Math.cos(a) * d, 0.05, FIRE.z + Math.sin(a) * d, front ? 1 : 0.6);
+    }
+    for (FIRE.smokeAcc += dt * 24; FIRE.smokeAcc >= 1; FIRE.smokeAcc--) {
+      const a = rand(0, Math.PI * 2), d = fireEdge(a) * Math.sqrt(Math.random());
+      spawnParticle(smoke, { x: FIRE.x + Math.cos(a) * d, y: 0.4, z: FIRE.z + Math.sin(a) * d,
+        vx: 0.3 + rand(-0.1, 0.1), vy: rand(0.35, 0.6), vz: 0.1 + rand(-0.1, 0.1), life: rand(2.5, 4), shade: 0.16 });
+    }
+    fireLight.intensity = 7 + 3 * Math.sin(t * 13) + 2 * Math.sin(t * 7.3 + 1); // flickering glow on the field
+  } else {
+    fireLight.intensity *= Math.exp(-dt * 4); // the glow dies with the flames
+  }
+  // steam hissing up off the wet ashes after the rain puts the fire out
+  if (FIRE.steam > 0) {
+    FIRE.steam -= dt;
+    for (FIRE.smokeAcc += dt * 40 * Math.max(0, FIRE.steam / 3); FIRE.smokeAcc >= 1; FIRE.smokeAcc--) {
+      const a = rand(0, Math.PI * 2), d = fireEdge(a) * Math.sqrt(Math.random());
+      spawnParticle(smoke, { x: FIRE.x + Math.cos(a) * d, y: 0.2, z: FIRE.z + Math.sin(a) * d,
+        vx: 0.15 + rand(-0.1, 0.1), vy: rand(0.6, 1.0), vz: rand(-0.1, 0.1), life: rand(1.5, 2.5), shade: 0.75 });
+    }
+  }
+  // burnt ground grows back: the char fades and the grass rises again
+  if (FIRE.regrowing) {
+    FIRE.regrowAcc = (FIRE.regrowAcc || 0) + dt * 255 / REGROW_TIME; // shades of char to fade this frame
+    const step = Math.floor(FIRE.regrowAcc);
+    FIRE.regrowAcc -= step;
+    let left = false;
+    for (let k = 0; k < landData.length; k += 4) {
+      if (landData[k] > 0) { landData[k] = Math.max(0, landData[k] - step); left = true; }
+    }
+    landDirty = true;
+    if (!left) FIRE.regrowing = false;
+  }
+  // move and fade the flames and smoke
+  for (const [sys, flame] of [[flames, true], [smoke, false]]) {
+    const pos = sys.pts.geometry.attributes.position.array, col = sys.pts.geometry.attributes.color.array;
+    sys.list.forEach((p, i) => {
+      if (p.life > 0) {
+        p.life -= dt;
+        p.vy += (flame ? 0.6 : 0.05) * dt; // hot air rises
+        p.x += (p.vx + Math.sin(t * 9 + i) * (flame ? 0.2 : 0.05)) * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+      }
+      const alive = p.life > 0, u = alive ? p.life / p.max : 0; // 1 when new, 0 when spent
+      pos[i * 3] = alive ? p.x : 0; pos[i * 3 + 1] = alive ? p.y : -50; pos[i * 3 + 2] = alive ? p.z : 0;
+      if (flame) { // white-hot at the base, cooling to orange and deep red as it rises
+        col[i * 4] = 1; col[i * 4 + 1] = 0.25 + 0.7 * u * u; col[i * 4 + 2] = 0.05 + 0.6 * u * u * u; col[i * 4 + 3] = 0.9 * u;
+      } else {
+        col[i * 4] = col[i * 4 + 1] = col[i * 4 + 2] = p.shade ?? 0.16; col[i * 4 + 3] = 0.4 * Math.sin(Math.PI * u); // dark smoke, or pale steam
+      }
+    });
+    sys.pts.geometry.attributes.position.needsUpdate = true;
+    sys.pts.geometry.attributes.color.needsUpdate = true;
+  }
+}
+
+// ---------- fences: livestock and farming ----------
+// Fences go up one post at a time, closing off paddocks. As soon as a paddock is fully enclosed, all the grass
+// inside it turns to bare dirt. Then the next fence starts going up, and the next...
+const PADDOCKS = [[5, -6.5, 9, -3], [5, -3, 9, 0.5], [1, -6.5, 5, -3], [5, 0.5, 9, 3], [1, -3, 5, 0.5], [1, 0.5, 5, 3]];
+const POST_EVERY = 0.5;   // seconds between posts going up
+const CLEAR_TIME = 4;     // seconds for a closed paddock's grass to turn to dirt
+const wood = new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.9 });
+const postGeo = new THREE.BoxGeometry(0.09, 0.85, 0.09).translate(0, 0.425, 0);
+const fenceMeshes = [];
+const posts = new Map(), rails = new Set(), rising = [];
+const FENCE = { paddock: 0, phase: 'wait', timer: 4, queue: [], last: null, clearT: 0 };
+const key = (x, z) => x.toFixed(2) + ',' + z.toFixed(2);
+
+function addPost(x, z) {
+  if (posts.has(key(x, z))) return;
+  const m = new THREE.Mesh(postGeo, wood);
+  m.position.set(x, -0.85, z);
+  m.castShadow = true;
+  scene.add(m);
+  posts.set(key(x, z), m);
+  fenceMeshes.push(m);
+  rising.push({ m, k: 0 });
+}
+function addRail(a, b) {
+  const id = [key(...a), key(...b)].sort().join('|');
+  if (rails.has(id)) return;
+  rails.add(id);
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  for (const y of [0.35, 0.68]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(len, 0.07, 0.04), wood);
+    m.position.set((a[0] + b[0]) / 2, -0.85 + y, (a[1] + b[1]) / 2);
+    m.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+    m.castShadow = true;
+    scene.add(m);
+    fenceMeshes.push(m);
+    rising.push({ m, k: 0, y });
+  }
+}
+function startPaddock([x0, z0, x1, z1]) {
+  const corners = [[x0, z0], [x1, z0], [x1, z1], [x0, z1], [x0, z0]];
+  FENCE.queue = [];
+  for (let c = 0; c < 4; c++) {
+    const [ax, az] = corners[c], [bx, bz] = corners[c + 1];
+    const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az)));
+    for (let s = 0; s < n; s++) FENCE.queue.push([ax + (bx - ax) * s / n, az + (bz - az) * s / n]);
+  }
+  FENCE.queue.push([x0, z0]); // back to the first post, closing the paddock
+  FENCE.last = null;
+  FENCE.phase = 'build';
+  FENCE.timer = 0;
+}
+
+function updateFences(dt) {
+  for (let i = rising.length - 1; i >= 0; i--) { // posts and rails rise up out of the ground
+    const r = rising[i];
+    r.k = Math.min(1, r.k + dt / 0.35);
+    r.m.position.y = -0.85 * (1 - r.k) * (1 - r.k) + (r.y ?? 0);
+    if (r.k === 1) rising.splice(i, 1);
+  }
+  if (FENCE.paddock >= PADDOCKS.length) return; // all the paddocks are fenced and farmed
+  FENCE.timer -= dt;
+  if (FENCE.phase === 'wait') {
+    if (FENCE.timer <= 0) startPaddock(PADDOCKS[FENCE.paddock]);
+  } else if (FENCE.phase === 'build') {
+    if (FENCE.timer > 0) return;
+    FENCE.timer = POST_EVERY;
+    const p = FENCE.queue.shift();
+    addPost(...p);
+    if (FENCE.last) addRail(FENCE.last, p);
+    FENCE.last = p;
+    if (!FENCE.queue.length) { FENCE.phase = 'clear'; FENCE.clearT = 0; }
+  } else if (FENCE.phase === 'clear') {
+    FENCE.clearT += dt;
+    const progress = FENCE.clearT / CLEAR_TIME * 1.3;
+    const [x0, z0, x1, z1] = PADDOCKS[FENCE.paddock];
+    // every cell whose middle is inside the fence, right up to the fence line
+    for (let j = Math.max(0, Math.ceil((z0 - minZ) / cellD - 0.5)); j <= Math.min(SIM_NZ - 1, Math.floor((z1 - minZ) / cellD - 0.5)); j++) {
+      for (let i = Math.max(0, Math.ceil((x0 - minX) / cellW - 0.5)); i <= Math.min(SIM_NX - 1, Math.floor((x1 - minX) / cellW - 0.5)); i++) {
+        const x = minX + (i + 0.5) * cellW, z = minZ + (j + 0.5) * cellD;
+        const th = 0.8 * noise2(x * 0.9, z * 0.9) + 0.2 * hash2(x, z); // a quick wave of browning, uneven rather than all at once
+        const v = Math.round(255 * THREE.MathUtils.smoothstep(progress, th, th + 0.3));
+        const k = (j * SIM_NX + i) * 4 + 1;
+        if (v > landData[k]) { landData[k] = v; landDirty = true; }
+      }
+    }
+    if (FENCE.clearT >= CLEAR_TIME) { FENCE.paddock++; FENCE.phase = 'wait'; FENCE.timer = 2.5; }
+  }
+}
+
+// ---------- flies: disease ----------
+// Two swarms of flies buzz around the field, wandering slowly from place to place. Each fly loops round its
+// swarm on its own crooked path, wings flapping. They're drawn much bigger than real flies so you can see them.
+const FLY_SWARMS = 2, FLIES_PER_SWARM = 14;
+const flyBodyGeo = new THREE.SphereGeometry(1, 10, 8);
+const flyWingGeo = new THREE.PlaneGeometry(0.11, 0.05).translate(0.055, 0, 0); // hinged at the body
+const flyBodyMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.4, metalness: 0.3 });
+const flyWingMat = new THREE.MeshStandardMaterial({ color: 0xe8eef2, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+const swarms = Array.from({ length: FLY_SWARMS }, (_, s) => {
+  // an invisible ball round the swarm, so it's easy to click
+  const hit = new THREE.Mesh(new THREE.SphereGeometry(1.1, 12, 8), new THREE.MeshBasicMaterial({ visible: false }));
+  scene.add(hit);
+  const flies = Array.from({ length: FLIES_PER_SWARM }, () => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(flyBodyGeo, flyBodyMat);
+    body.scale.set(0.07, 0.045, 0.045);
+    const wl = new THREE.Mesh(flyWingGeo, flyWingMat), wr = new THREE.Mesh(flyWingGeo, flyWingMat);
+    wr.rotation.y = Math.PI;
+    g.add(body, wl, wr);
+    scene.add(g);
+    return { g, wl, wr, r: rand(0.2, 0.75), fa: rand(1.5, 3.5), fb: rand(2, 5), fc: rand(1, 3), ph: rand(0, 6.28), h: rand(0.25, 0.9), last: new THREE.Vector3() };
+  });
+  return { hit, flies, seed: s * 3.7 + rand(0, 1), x: 0, z: 0 };
+});
+function updateFlies(t) {
+  for (const sw of swarms) {
+    // the swarm drifts lazily around the left and middle of the field
+    sw.x = -3 + 4.5 * Math.sin(t * 0.07 + sw.seed) + 1.5 * Math.sin(t * 0.19 + sw.seed * 2);
+    sw.z = -1.5 + 3 * Math.sin(t * 0.09 + sw.seed * 1.3) + 1 * Math.cos(t * 0.23 + sw.seed);
+    sw.hit.position.set(sw.x, 0.6, sw.z);
+    for (const f of sw.flies) {
+      const a = t * f.fa + f.ph;
+      const x = sw.x + Math.cos(a) * f.r + Math.sin(t * f.fb + f.ph) * 0.12;
+      const z = sw.z + Math.sin(a * 1.3) * f.r + Math.cos(t * f.fc * 1.7 + f.ph) * 0.12;
+      const y = f.h + Math.sin(t * f.fb + f.ph * 2) * 0.15;
+      f.g.position.set(x, y, z);
+      const vx = x - f.last.x, vz = z - f.last.z;
+      if (vx * vx + vz * vz > 1e-8) f.g.rotation.y = Math.atan2(-vz, vx); // face the way it's flying
+      f.last.set(x, y, z);
+      const flap = Math.sin(t * 90 + f.ph) * 0.9; // a blur of wingbeats
+      f.wl.rotation.x = flap; f.wr.rotation.x = -flap;
+    }
+  }
+}
+
+// ---------- rainstorm: climate change ----------
+// After 20 clear seconds a heavy storm rolls in: the sky darkens, rain pours down at a slant with the odd flash of
+// lightning, and floodwater rises until about half the grass is under water. After 20 seconds it clears and drains.
+// The rain puts out the wildfire (see douse).
+const STORM_GAP = 20, STORM_LENGTH = 20, FLOOD_DEPTH = 0.16;
+const STORM = { intensity: 0, water: 0, flash: 0, wasRaining: false };
+const hemi = scene.children.find(o => o.isHemisphereLight);
+const CLEAR_SKY = { bg: new THREE.Color('#3a3a3a'), sun: sun.intensity, hemi: hemi.intensity };
+const STORM_SKY = new THREE.Color('#1c1c1f');
+
+const RAIN = lowPower ? 900 : 2000;
+const rainGeo = new THREE.BufferGeometry();
+rainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RAIN * 6), 3).setUsage(THREE.DynamicDrawUsage));
+const rain = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: 0xc8d2dc, transparent: true, opacity: 0, depthWrite: false }));
+rain.frustumCulled = false;
+scene.add(rain);
+const drops = Array.from({ length: RAIN }, () => ({ x: rand(-15, 15), y: rand(0, 9), z: rand(-12, 8), v: rand(9, 12) }));
+const RAIN_WIND = 2.2; // the rain slants with the wind
+
+const flood = new THREE.Mesh(new THREE.PlaneGeometry(70, 50), new THREE.MeshStandardMaterial({
+  color: 0x56697a, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.8 }));
+flood.rotation.x = -Math.PI / 2;
+flood.position.z = -2;
+flood.visible = false;
+scene.add(flood);
+// rings spreading where raindrops hit the floodwater
+const ringGeo = new THREE.RingGeometry(0.8, 1, 24).rotateX(-Math.PI / 2);
+const rings = Array.from({ length: 60 }, () => {
+  const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xdde6ee, transparent: true, opacity: 0, depthWrite: false }));
+  m.visible = false;
+  scene.add(m);
+  return { m, t: 1 };
+});
+let nextRing = 0;
+
+function updateStorm(dt, t) {
+  const phase = t % (STORM_GAP + STORM_LENGTH);
+  const raining = phase >= STORM_GAP;
+  if (STORM.wasRaining && !raining) rearmFire(); // clear skies: the next fire arrow can come
+  STORM.wasRaining = raining;
+  // ease the storm in and out over a couple of seconds
+  const target = raining ? 1 : 0;
+  STORM.intensity += (target - STORM.intensity) * Math.min(1, dt * 1.2);
+  // the water rises while it pours and drains away after
+  STORM.water = raining ? Math.min(1, STORM.water + dt / 4) : Math.max(0, STORM.water - dt / 4);
+  const level = FLOOD_DEPTH * THREE.MathUtils.smoothstep(STORM.water, 0, 1);
+  flood.visible = level > 0.003;
+  flood.position.y = level;
+
+  // lightning now and then
+  if (raining && Math.random() < dt * 0.3) STORM.flash = 1;
+  STORM.flash = Math.max(0, STORM.flash - dt * 6);
+  const k = STORM.intensity;
+  scene.background.copy(CLEAR_SKY.bg).lerp(STORM_SKY, k);
+  sun.intensity = CLEAR_SKY.sun * (1 - 0.75 * k) + STORM.flash * 3;
+  hemi.intensity = CLEAR_SKY.hemi * (1 - 0.5 * k) + STORM.flash * 2.5;
+
+  rain.visible = k > 0.01;
+  rain.material.opacity = 0.55 * k;
+  if (rain.visible) {
+    const pos = rainGeo.attributes.position.array;
+    drops.forEach((d, i) => {
+      d.y -= d.v * dt;
+      d.x += RAIN_WIND * dt;
+      if (d.y < level) { // splash
+        if (level > 0.02 && raining && Math.random() < 0.08) {
+          const r = rings[nextRing]; nextRing = (nextRing + 1) % rings.length;
+          r.t = 0; r.m.position.set(d.x, level + 0.005, d.z); r.m.visible = true;
+        }
+        d.y = rand(7, 9); d.x = rand(-17, 13); d.z = rand(-12, 8);
+      }
+      // a short streak along the way the drop is falling
+      pos[i * 6] = d.x; pos[i * 6 + 1] = d.y; pos[i * 6 + 2] = d.z;
+      pos[i * 6 + 3] = d.x - RAIN_WIND * 0.035; pos[i * 6 + 4] = d.y + d.v * 0.035; pos[i * 6 + 5] = d.z;
+    });
+    rainGeo.attributes.position.needsUpdate = true;
+  }
+  for (const r of rings) {
+    if (!r.m.visible) continue;
+    r.t += dt / 0.6;
+    r.m.scale.setScalar(0.03 + 0.22 * r.t);
+    r.m.position.y = level + 0.005;
+    r.m.material.opacity = 0.6 * (1 - r.t);
+    if (r.t >= 1 || level < 0.01) r.m.visible = false;
+  }
+}
+
+// ---------- caged animals: invasive species ----------
+// Every so often a wire cage is thrown in from the side. It lands, tumbles over and over across the ground and
+// stops, then its door swings open and an invasive animal (a rat, stoat, cat, pig or goat) runs out into the grass.
+const CAGE = 0.8;
+const cageMetal = new THREE.MeshStandardMaterial({ color: 0x8d9399, metalness: 0.8, roughness: 0.35 });
+function bar(len, axis) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, len, 5), cageMetal);
+  if (axis === 'x') m.rotation.z = Math.PI / 2;
+  if (axis === 'z') m.rotation.x = Math.PI / 2;
+  m.castShadow = true;
+  return m;
+}
+function makeCage() {
+  const g = new THREE.Group(), h = CAGE / 2;
+  // the frame: twelve edges
+  for (const [x, y] of [[-h, -h], [h, -h], [-h, h], [h, h]]) { const m = bar(CAGE, 'z'); m.position.set(x, y, 0); g.add(m); }
+  for (const [y, z] of [[-h, -h], [h, -h], [-h, h], [h, h]]) { const m = bar(CAGE, 'x'); m.position.set(0, y, z); g.add(m); }
+  for (const [x, z] of [[-h, -h], [h, -h], [-h, h], [h, h]]) { const m = bar(CAGE, 'y'); m.position.set(x, 0, z); g.add(m); }
+  // bars on the back (-z) and the two ends (+-x); the top and bottom get bars too, so it looks closed as it tumbles
+  for (let k = 1; k < 8; k++) {
+    const u = -h + k * CAGE / 8;
+    const back = bar(CAGE, 'y'); back.position.set(u, 0, -h); g.add(back);
+    for (const sx of [-h, h]) { const end = bar(CAGE, 'y'); end.position.set(sx, 0, u); g.add(end); }
+    for (const sy of [-h, h]) { const lid = bar(CAGE, 'z'); lid.position.set(u, sy, 0); g.add(lid); }
+  }
+  // the door on the front (+z), hinged along its left edge
+  const door = new THREE.Group();
+  door.position.set(-h, 0, h);
+  for (let k = 1; k < 8; k++) { const m = bar(CAGE, 'y'); m.position.set(k * CAGE / 8, 0, 0); door.add(m); }
+  const latch = bar(CAGE, 'x'); latch.position.set(h, 0, 0); door.add(latch);
+  g.add(door);
+  g.userData.door = door;
+  // an invisible solid box, so a click between the bars still counts
+  g.add(new THREE.Mesh(new THREE.BoxGeometry(CAGE, CAGE, CAGE), new THREE.MeshBasicMaterial({ visible: false })));
+  g.visible = false;
+  scene.add(g);
+  return g;
+}
+const cage = makeCage();
+
+// the animals that come out, built from simple shapes; `legs` swing as they run
+const CRITTERS = {
+  rat:   { len: 0.32, h: 0.11, leg: 0.06, color: 0x5f5a55, tail: 0.3, tailUp: 0.05, ears: 'round', snout: 0.09 },
+  stoat: { len: 0.42, h: 0.08, leg: 0.06, color: 0x8a6a4a, tail: 0.17, tailUp: 0.1, ears: 'round', snout: 0.06 },
+  cat:   { len: 0.45, h: 0.16, leg: 0.15, color: 0x3c3c3c, tail: 0.3, tailUp: 0.7, ears: 'pointy', snout: 0.05 },
+  pig:   { len: 0.6, h: 0.26, leg: 0.12, color: 0xd9a6a0, tail: 0.08, tailUp: 0.5, ears: 'flop', snout: 0.1 },
+  goat:  { len: 0.62, h: 0.24, leg: 0.32, color: 0xd8d2c4, tail: 0.08, tailUp: 0.9, ears: 'flop', snout: 0.12, horns: true },
+};
+function makeCritter(kind) {
+  const c = CRITTERS[kind], mat = new THREE.MeshStandardMaterial({ color: c.color, roughness: 0.8 });
+  const g = new THREE.Group(), y0 = c.leg + c.h / 2;
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), mat);
+  body.scale.set(c.len, c.h, c.h * 0.9);
+  body.position.y = y0;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 10), mat);
+  head.scale.setScalar(c.h * 0.85);
+  head.position.set(c.len / 2 + c.h * 0.2, y0 + c.h * 0.3, 0);
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(c.h * 0.25, c.snout, 8), mat);
+  snout.rotation.z = -Math.PI / 2;
+  snout.position.set(head.position.x + c.h * 0.4 + c.snout / 2, head.position.y - c.h * 0.05, 0);
+  g.add(body, head, snout);
+  for (const s of [-1, 1]) {
+    const ear = c.ears === 'pointy' ? new THREE.Mesh(new THREE.ConeGeometry(c.h * 0.15, c.h * 0.35, 6), mat)
+                                    : new THREE.Mesh(new THREE.SphereGeometry(c.h * 0.16, 8, 6), mat);
+    ear.position.set(head.position.x - c.h * 0.05, head.position.y + c.h * (c.ears === 'flop' ? 0.25 : 0.4), s * c.h * 0.25);
+    if (c.ears === 'flop') ear.scale.set(0.6, 1.2, 0.5);
+    g.add(ear);
+    if (c.horns) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.18, 6), new THREE.MeshStandardMaterial({ color: 0x6b6258 }));
+      horn.position.set(head.position.x - 0.02, head.position.y + c.h * 0.55, s * 0.05);
+      horn.rotation.z = 0.6;
+      g.add(horn);
+    }
+  }
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.016, c.tail, 5), mat);
+  tail.rotation.z = Math.PI / 2 + c.tailUp;
+  tail.position.set(-c.len / 2 - Math.cos(c.tailUp) * c.tail / 2, y0 + Math.sin(c.tailUp) * c.tail / 2, 0);
+  g.add(tail);
+  const legs = [];
+  for (const [lx, lz] of [[0.3, 1], [0.3, -1], [-0.3, 1], [-0.3, -1]]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(lx * c.len, c.leg, lz * c.h * 0.3);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.014, c.leg + 0.02, 5), mat);
+    leg.position.y = -c.leg / 2;
+    pivot.add(leg);
+    g.add(pivot);
+    legs.push(pivot);
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.visible = false;
+  scene.add(g);
+  return { g, legs, kind };
+}
+const critters = Object.keys(CRITTERS).map(makeCritter);
+let critterTurn = 0;
+
+const INVASION = { state: 'wait', timer: 6, t: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), dir: 1, rolls: 0, roll: null, critter: null };
+const cageQ = new THREE.Quaternion(), zAxis = new THREE.Vector3(0, 0, 1);
+function throwCage() {
+  const side = Math.random() < 0.5 ? -1 : 1;
+  // lands in the left half of the field (clear of the fences) and rolls on toward the middle
+  const land = new THREE.Vector3(side < 0 ? rand(-5.5, -3) : rand(-1.5, 0.5), CAGE / 2, rand(-4, 1.5));
+  const from = new THREE.Vector3(side * 15, 2.5, land.z + rand(-1, 1));
+  const T = 1.3;
+  INVASION.pos.copy(from);
+  INVASION.vel.set((land.x - from.x) / T, (land.y - from.y + 0.5 * GRAVITY * T * T) / T, (land.z - from.z) / T);
+  INVASION.dir = -side; // the way it's travelling: +1 toward +x
+  INVASION.state = 'flying'; INVASION.t = 0; INVASION.flightT = T;
+  cage.visible = true;
+  cage.quaternion.identity();
+  cage.userData.door.rotation.y = 0;
+  for (const m of cage.children) if (m.material) m.material.opacity = 1;
+  INVASION.critter = critters[critterTurn++ % critters.length];
+}
+function startCageRoll() {
+  const d = new THREE.Vector3(INVASION.dir, 0, 0);
+  const pivot = INVASION.pos.clone().addScaledVector(d, CAGE / 2);
+  pivot.y = 0;
+  INVASION.roll = { pivot, axis: new THREE.Vector3(0, 0, -INVASION.dir), offset: INVASION.pos.clone().sub(pivot), q0: cage.quaternion.clone(), t: 0,
+                    dur: 0.32 + 0.12 * (3 - INVASION.rolls) * 0.5 }; // each tumble a little slower as it runs out of speed
+}
+
+function updateInvasion(dt, t) {
+  const I = INVASION;
+  I.timer -= dt;
+  if (I.state === 'wait') { if (I.timer <= 0) throwCage(); return; }
+  if (I.state === 'flying') {
+    I.t += dt;
+    I.vel.y -= GRAVITY * dt;
+    I.pos.addScaledVector(I.vel, dt);
+    cage.quaternion.setFromAxisAngle(zAxis, -I.dir * Math.PI * 2 * Math.min(1, I.t / I.flightT)); // one full flip in the air
+    if (I.pos.y <= CAGE / 2 && I.vel.y < 0) {
+      I.pos.y = CAGE / 2; cage.quaternion.identity();
+      impacts.push({ x: I.pos.x, z: I.pos.z, vx: I.dir * 2, vz: 0, t: 0 });
+      I.state = 'rolling'; I.rolls = 3; startCageRoll();
+    }
+  } else if (I.state === 'rolling') {
+    const r = I.roll;
+    r.t += dt;
+    const u = Math.min(1, r.t / r.dur);
+    cageQ.setFromAxisAngle(r.axis, (Math.PI / 2) * (0.3 * u + 0.7 * u * u));
+    cage.quaternion.copy(cageQ).multiply(r.q0);
+    I.pos.copy(r.offset).applyQuaternion(cageQ).add(r.pivot);
+    if (u >= 1) {
+      impacts.push({ x: I.pos.x, z: I.pos.z, vx: I.dir, vz: 0, t: 0 });
+      if (--I.rolls > 0) startCageRoll();
+      else { I.state = 'opening'; I.t = 0; }
+    }
+  } else if (I.state === 'opening') {
+    I.t += dt;
+    cage.userData.door.rotation.y = -1.9 * THREE.MathUtils.smoothstep(I.t, 0.5, 1.2); // swings outward
+    if (I.t > 1.2) {
+      const c = I.critter;
+      c.g.position.set(I.pos.x, 0, I.pos.z);
+      c.g.rotation.y = -Math.PI / 2; // facing out of the door (+z)
+      c.g.visible = true;
+      I.state = 'escaping'; I.t = 0;
+      I.runDir = I.pos.x < 0 ? -1 : 1; // then off toward the nearer side of the field
+    }
+  } else if (I.state === 'escaping') {
+    I.t += dt;
+    const c = I.critter, p = c.g.position;
+    const speed = c.kind === 'goat' || c.kind === 'pig' ? 1.6 : 2.2;
+    if (I.t < 0.6) p.z += speed * 0.6 * dt; // out of the door
+    else { // turn and run for it
+      const turn = Math.min(1, (I.t - 0.6) / 0.3);
+      c.g.rotation.y = -Math.PI / 2 * (1 - turn) + (I.runDir > 0 ? 0 : Math.PI) * turn;
+      p.x += I.runDir * speed * dt;
+      p.z += speed * 0.25 * dt;
+    }
+    const gait = Math.sin(I.t * 22) * 0.7;
+    c.legs.forEach((l, i) => { l.rotation.z = (i % 2 ? gait : -gait); });
+    p.y = Math.abs(Math.sin(I.t * 11)) * 0.03; // a little bounce in its run
+    if (Math.abs(p.x) > 16) { c.g.visible = false; I.state = 'leaving'; I.t = 0; }
+  } else if (I.state === 'leaving') { // the empty cage sits a while, then sinks into the grass
+    I.t += dt;
+    if (I.t > 4) I.pos.y = CAGE / 2 - (I.t - 4) * 0.6;
+    if (I.t > 6) { cage.visible = false; I.state = 'wait'; I.timer = rand(8, 12); }
+  }
+  cage.position.copy(I.pos);
+}
+// the running animal pushes the grass aside
+function critterPusher() {
+  const c = INVASION.critter;
+  if (INVASION.state !== 'escaping' || !c) return null;
+  return { x: c.g.position.x, z: c.g.position.z, r: 0.35, strength: 20, vx: INVASION.runDir * 2, vz: 0, drag: 3 };
 }
 
 // ---------- clicking an arrow: overhunting ----------
@@ -593,19 +1176,130 @@ const HUNTING = {
   ],
 };
 
-// is the pointer over an arrow that's in the air or stuck in the ground?
+// ---------- clicking the fire ----------
+const WILDFIRE = {
+  title: '🔥 Wildfire',
+  sub: 'Animals it helped wipe out',
+  intro: 'A wildfire can sweep through a whole habitat in a day, burning nests, young and food. For an animal already down to its last ' +
+         'few, one fire can be the end. Pick an animal to learn how fire played a part in its extinction.',
+  verb: 'How wildfire played a part',
+  victims: [
+    { id: 'heathhen', name: 'Heath Hen', emoji: '🐔',
+      how: 'By the 1900s the last heath hens lived only on Martha\'s Vineyard, where a reserve had helped them climb back to about 2,000. ' +
+           'Then in 1916 a huge wildfire swept across the island during nesting season, burning nests and killing many birds. Hard winters, ' +
+           'hawks and disease followed, and the heath hen never recovered.' },
+  ],
+};
+
+// ---------- clicking the fences ----------
+const FARMING = {
+  title: '🐄 Fences and farmland',
+  sub: 'Livestock and farming · animals it helped wipe out',
+  intro: 'As farms spread, wild land was fenced off and grazed bare by cattle and sheep, or ploughed for crops. Animals lost their ' +
+         'food and their homes, and farmers killed the ones they saw as a threat to their livestock. Pick an animal to learn how farming played a part.',
+  verb: 'How livestock and farming played a part',
+  victims: [
+    { id: 'aurochs', name: 'Aurochs', emoji: '🐂',
+      how: 'As farms spread across Europe, the forests and grasslands where wild aurochs grazed were cleared and fenced for crops and tame cattle. ' +
+           'The last wild herd was squeezed into a single royal forest in Poland, where the last one died in 1627.' },
+    { id: 'pyreneanibex', name: 'Pyrenean Ibex', emoji: '🐐',
+      how: 'Sheep, goats and cattle were grazed on the mountain slopes of the Pyrenees, eating the plants the ibex depended on and pushing ' +
+           'the last ibex into a small corner of what is now Ordesa National Park.' },
+    { id: 'quagga', name: 'Quagga', emoji: '🦓',
+      how: 'Settlers in South Africa turned the Karoo plains into sheep and cattle farms, and killed quaggas to keep the grass for their livestock.' },
+    { id: 'thylacine', name: 'Thylacine (Tasmanian Tiger)', emoji: '🐯',
+      how: 'When sheep farms spread across Tasmania, farmers blamed the thylacine for killing their flocks. A reward was paid for every one killed, ' +
+           'and more than 2,000 were.' },
+  ],
+};
+
+// ---------- clicking the flies ----------
+const DISEASE = {
+  title: '🪰 Flies and disease',
+  sub: 'Disease · animals it helped wipe out',
+  intro: 'A new disease can sweep through animals that have never met it before and have no defence against it. Flies are one way ' +
+         'germs travel, but diseases also spread through water, soil, and contact with farm animals people bring. Pick an animal to learn ' +
+         'how disease played a part in its extinction.',
+  verb: 'How disease played a part',
+  victims: [
+    { id: 'goldentoad', name: 'Golden Toad', emoji: '🐸',
+      how: 'Chytrid fungus, a deadly skin disease that has killed frogs and toads all over the world, is thought to have helped wipe out the ' +
+           'golden toad. In 1987 more than 1,500 were counted. Two years later, just one male was left.' },
+    { id: 'heathhen', name: 'Heath Hen', emoji: '🐔',
+      how: 'The last heath hens on Martha\'s Vineyard caught diseases from farm chickens and turkeys, including blackhead disease, ' +
+           'which helped finish off the few birds left after the 1916 wildfire.' },
+    { id: 'thylacine', name: 'Thylacine (Tasmanian Tiger)', emoji: '🐯',
+      how: 'In the early 1900s a disease, thought to be something like distemper, swept through the thylacines that were left, ' +
+           'at the same time as they were being hunted and losing their land.' },
+  ],
+};
+
+// ---------- clicking the rainstorm ----------
+const CLIMATE = {
+  title: '⛈️ Climate change',
+  sub: 'Extreme weather · animals it helped wipe out',
+  intro: 'As the planet warms, the weather gets more extreme: heavier storms and floods in some places, heat and drought in others, ' +
+         'and rising seas everywhere. Pick an animal to learn how climate change played a part in its extinction.',
+  verb: 'How climate change played a part',
+  victims: [
+    { id: 'bramblecaymelomys', name: 'Bramble Cay Melomys', emoji: '🐭',
+      how: 'Rising seas and stronger storm surges washed over Bramble Cay, its tiny island, again and again, drowning the plants it ate ' +
+           'and flooding its home. It was the first mammal known to be wiped out by human-caused climate change.' },
+    { id: 'goldentoad', name: 'Golden Toad', emoji: '🐸',
+      how: 'In 1987 the golden toad\'s cloud forest had unusually warm, dry weather, linked to a strong El Niño and a warming climate. ' +
+           'The pools the toads bred in dried up, and the warmer conditions may have helped the deadly chytrid fungus spread.' },
+  ],
+};
+
+// ---------- clicking a cage or the animal that came out of it ----------
+const INVASIVE = {
+  title: '🐀 Invasive animals',
+  sub: 'Animals people brought · animals they helped wipe out',
+  intro: 'When people travel to new places they bring animals with them, on purpose or by accident. Rats, cats, pigs, goats and stoats ' +
+         'can wipe out animals that never had to defend themselves against them. Pick an animal to learn how invasive animals played a part.',
+  verb: 'How invasive animals played a part',
+  victims: [
+    { id: 'dodo', name: 'Dodo', emoji: '🦤',
+      how: 'Ships brought rats, pigs and monkeys to Mauritius. They ate the eggs the dodo laid in nests on the ground, and the dodo, ' +
+           'which had never had any enemies on its island, had no way to protect them.' },
+    { id: 'laughingowl', name: 'Laughing Owl', emoji: '🦉',
+      how: 'Stoats, ferrets and weasels were brought to New Zealand in the 1880s to control rabbits. Together with cats, they hunted the ' +
+           'laughing owl, which nested on the ground among rocks and had little defence against them.' },
+    { id: 'pintaislandtortoise', name: 'Pinta Island Tortoise', emoji: '🐢',
+      how: 'Goats let loose on Pinta Island in 1959 ate most of the plants the tortoises needed, leaving them almost nothing to eat.' },
+  ],
+};
+
+// what's under the pointer: an arrow, a cage or its animal, the flies, the fences (or farmland), the floodwater, the fire (or burnt ground), or nothing
 const clickNdc = new THREE.Vector2();
-function arrowUnder(e) {
+function whatUnder(e) {
   clickNdc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(clickNdc, camera);
   const live = arrows.filter(a => a.state === 'flying' || a.state === 'stuck').map(a => a.hitArea);
-  return raycaster.intersectObjects(live, false).length > 0;
+  if (raycaster.intersectObjects(live, false).length) return 'arrow';
+  if (cage.visible && raycaster.intersectObject(cage, true).length) return 'invasive';
+  if (INVASION.critter?.g.visible && raycaster.intersectObject(INVASION.critter.g, true).length) return 'invasive';
+  if (raycaster.intersectObjects(swarms.map(s => s.hit), false).length) return 'flies';
+  if (fenceMeshes.length && raycaster.intersectObjects(fenceMeshes, false).length) return 'fence';
+  if (flood.visible && flood.position.y > 0.03 && raycaster.intersectObject(flood, false).length) return 'storm';
+  const p = raycaster.ray.intersectPlane(floorPlane, new THREE.Vector3());
+  const k = p ? cellAt(p.x, p.z) : -1;
+  if (k < 0) return null;
+  if (landData[k * 4] > 128 || (FIRE.lit && Math.hypot(p.x - FIRE.x, p.z - FIRE.z) < FIRE.r)) return 'fire';
+  if (landData[k * 4 + 1] > 128) return 'fence';
+  return null;
 }
 addEventListener('pointermove', e => {
-  if (!WorldUI.isBusy()) renderer.domElement.classList.toggle('clickable', arrowUnder(e));
+  if (!WorldUI.isBusy()) renderer.domElement.classList.toggle('clickable', !!whatUnder(e));
 });
 renderer.domElement.addEventListener('pointerdown', e => {
-  if (arrowUnder(e)) WorldUI.causeList(HUNTING);
+  const what = whatUnder(e);
+  if (what === 'arrow') WorldUI.causeList(HUNTING);
+  else if (what === 'fire') WorldUI.causeList(WILDFIRE);
+  else if (what === 'fence') WorldUI.causeList(FARMING);
+  else if (what === 'flies') WorldUI.causeList(DISEASE);
+  else if (what === 'storm') WorldUI.causeList(CLIMATE);
+  else if (what === 'invasive') WorldUI.causeList(INVASIVE);
 });
 
 // ---------- loop ----------
@@ -617,12 +1311,20 @@ renderer.setAnimationLoop(() => {
   updatePetals(dt, grassUniforms.uTime.value);
   updateCursor(dt);
   updateArrows(dt);
+  updateFire(dt, grassUniforms.uTime.value);
+  updateFences(dt);
+  updateFlies(grassUniforms.uTime.value);
+  updateStorm(dt, grassUniforms.uTime.value);
+  updateInvasion(dt, grassUniforms.uTime.value);
+  if (landDirty) { landTex.needsUpdate = true; landDirty = false; }
 
   grassTime += dt;
   const pushers = cursor.on
     ? [{ x: cursor.pos.x, z: cursor.pos.z, r: 0.6, strength: 30, vx: cursor.vel.x, vz: cursor.vel.z, drag: 3 }]
     : [];
-  for (const h of impacts) pushers.push({ x: h.x, z: h.z, r: 0.5, strength: 25, vx: h.vx, vz: h.vz, drag: 3 }); // the grass flinches where an arrow lands
+  for (const h of impacts) pushers.push({ x: h.x, z: h.z, r: 0.5, strength: 25, vx: h.vx, vz: h.vz, drag: 3 }); // the grass flinches where an arrow or a cage lands
+  const runner = critterPusher();
+  if (runner) pushers.push(runner);
   while (grassTime >= GRASS_STEP) {
     stepGrass(GRASS_STEP, pushers);
     grassTime -= GRASS_STEP;

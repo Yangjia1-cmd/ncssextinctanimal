@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sand Burial | Extinct Blocks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #c8bc98; color: #f2efe8; font-family: Georgia, serif; }
+  canvas { display: block; touch-action: none; }
+  .back { position: fixed; top: 16px; left: 16px; padding: 8px 12px; font: 600 13px ui-monospace, Menlo, Consolas, monospace;
+    color: #f2efe8; text-decoration: none; background: rgba(20, 20, 20, 0.6); border: 1.5px solid #f2efe8; border-radius: 6px; }
+  .back:hover { background: #f2efe8; color: #111; }
+  .label { position: fixed; top: 16px; right: 20px; text-align: right; pointer-events: none; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6); }
+  .label h1 { margin: 0; font-size: 30px; }
+  .label p { margin: 2px 0 0; font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #f6ecd8; }
+  .hint { position: fixed; left: 0; right: 0; bottom: 24px; text-align: center; pointer-events: none; color: #fffaf0;
+    font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.2em; text-transform: uppercase;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); animation: hint 2.4s ease-in-out infinite; transition: opacity 0.4s; }
+  @keyframes hint { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.9; } }
+  body.timeline-open .hint { opacity: 0 !important; animation: none; }
+
+  /* ---------- the timeline along the bottom ---------- */
+  #timeline { position: fixed; left: 16px; right: 16px; bottom: 16px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 22px; align-items: center; padding: 14px 20px 12px; color: #111; background: rgba(255, 255, 255, 0.96);
+    border: 1.5px solid #111; border-radius: 12px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+    transform: translateY(calc(100% + 30px)); transition: transform 0.5s cubic-bezier(.2, 1.1, .4, 1), opacity 0.4s; }
+  body.timeline-open #timeline { transform: none; }
+  body.dimmed #timeline { opacity: 0; pointer-events: none; }
+  .tl-who { display: grid; gap: 4px; min-width: 150px; }
+  .tl-who strong { font-size: 18px; }
+  .tl-who strong .emoji { margin-right: 6px; }
+  .tl-who button { justify-self: start; padding: 4px 8px; font: 11px ui-monospace, Menlo, Consolas, monospace; color: #111;
+    background: #fff; border: 1px solid #111; border-radius: 5px; cursor: pointer; }
+  .tl-who button:hover { background: #111; color: #fff; }
+  .tl-track { position: relative; padding-bottom: 20px; }
+  .tl-now { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; }
+  .tl-now b { font-size: 30px; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+  .tl-now span { font: 13px ui-monospace, Menlo, Consolas, monospace; color: #111; }
+  #year { width: 100%; margin: 0; accent-color: #111; height: 26px; cursor: grab; }
+  #year:active { cursor: grabbing; }
+  .ticks { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; pointer-events: none;
+    font: 11px ui-monospace, Menlo, Consolas, monospace; color: #111; }
+  .ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .ticks span::before { content: ''; position: absolute; left: 50%; top: -7px; width: 1px; height: 5px; background: #111; }
+  #extinctBtn { padding: 14px 18px; font: 700 14px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.06em; text-transform: uppercase;
+    color: #111; background: #fff; border: 2px solid #111; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  #extinctBtn:hover { background: #111; color: #fff; }
+  /* once this animal's extinction date is found: a way back to its page */
+  .tl-actions { display: grid; gap: 8px; }
+  #pageBtn { padding: 9px 14px; font: 700 12px ui-monospace, Menlo, Consolas, monospace; color: #fff; background: #111;
+    border: 2px solid #111; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+  #pageBtn:hover { background: #fff; color: #111; }
+  #pageBtn[hidden] { display: none; }
+  @media (max-width: 720px) {
+    #timeline { grid-template-columns: 1fr; gap: 10px; }
+    .tl-who { grid-template-columns: 1fr auto; align-items: center; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<a class="back" href="index.html#field">← Back to the field</a>
+<div class="label"><h1>Sand Burial</h1><p>Warm sand</p></div>
+<div class="hint">📅 click the calendar in the sand</div>
+
+<div id="timeline" aria-label="Timeline">
+  <div class="tl-who">
+    <strong id="tlName"></strong>
+    <button id="tlChange">← another animal</button>
+  </div>
+  <div class="tl-track">
+    <div class="tl-now"><b id="tlYear"></b><span id="tlCount"></span></div>
+    <input type="range" id="year" step="1" aria-label="Year">
+    <div class="ticks" id="ticks"></div>
+  </div>
+  <div class="tl-actions">
+    <button id="extinctBtn">Extinction date</button>
+    <button id="pageBtn" hidden></button>
+  </div>
+</div>
+
+<script src="found.js"></script>
+<script src="questions.js"></script>
+<script src="animalart.js"></script>
+<script src="skeletons.js"></script>
+<script src="worldui.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+// A sandy beach, seen from the same fixed camera as grassland.html. A calendar stuck in the sand asks when
+// each animal went extinct: pick one, drag the timeline, and watch its glass blocks vanish from the beach.
+
+// ---------- every animal, and how many were left over the years ----------
+// `left` is how many glass blocks stand on the sand in each year (in between, it slides from one to the next).
+// These are not real head counts, just a picture of the decline. Stopping anywhere from `answer[0]` to
+// `answer[1]` counts as right: from the year the last one was gone to the year it was declared extinct.
+const TIMELINES = [
+  { id: 'aurochs', name: 'Aurochs', emoji: '🐂', one: 'aurochs', many: 'aurochs',
+    from: 1400, to: 1650, tick: 50, answer: [1627, 1630],
+    left: { 1400: 12, 1500: 6, 1564: 2, 1602: 1, 1626: 1, 1627: 0 },
+    explain: 'Forests were cleared for farms and nobles hunted the wild herds until only a few were left, protected in a royal forest in Poland. ' +
+             'The last one, a female, died in the Jaktorów Forest in 1627.' },
+  { id: 'baiji', name: 'Baiji (Yangtze River Dolphin)', emoji: '🐬', one: 'baiji', many: 'baiji',
+    from: 1950, to: 2010, tick: 10, answer: [2003, 2006],
+    left: { 1950: 14, 1980: 8, 1990: 4, 1997: 2, 2002: 1, 2003: 0 },
+    explain: 'The last baiji anyone could be sure of was seen in 2002. In 2006 a six-week survey along the Yangtze River found none, ' +
+             'and the baiji was declared functionally extinct.' },
+  { id: 'bramblecaymelomys', name: 'Bramble Cay Melomys', emoji: '🐭', one: 'melomys', many: 'melomys',
+    from: 1970, to: 2020, tick: 10, answer: [2010, 2016],
+    left: { 1970: 12, 1978: 12, 1998: 6, 2004: 3, 2009: 1, 2010: 0 },
+    explain: 'In 1978 several hundred lived on Bramble Cay. Storm surges kept washing over the tiny island and killing its plants. ' +
+             'The last one was seen in 2009, a careful search in 2014 found none, and it was declared extinct in 2016.' },
+  { id: 'caribbeanmonkseal', name: 'Caribbean Monk Seal', emoji: '🦭', one: 'monk seal', many: 'monk seals',
+    from: 1850, to: 2010, tick: 20, answer: [1953, 2008],
+    left: { 1850: 12, 1880: 7, 1910: 4, 1930: 2, 1952: 1, 1953: 0 },
+    explain: 'The last confirmed sighting was in 1952 at Serranilla Bank, between Jamaica and Nicaragua. Years of searching found nothing, ' +
+             'and it was officially declared extinct in 2008.' },
+  { id: 'carolinaparakeet', name: 'Carolina Parakeet', emoji: '🦜', one: 'parakeet', many: 'parakeets',
+    from: 1810, to: 1930, tick: 20, answer: [1918, 1920],
+    left: { 1810: 14, 1850: 10, 1880: 5, 1900: 2, 1910: 1, 1917: 1, 1918: 0 },
+    explain: 'The last wild parakeets were seen around 1910. The very last one, a male named Incas, died at the Cincinnati Zoo ' +
+             'on 21 February 1918.' },
+  { id: 'dodo', name: 'Dodo', emoji: '🦤', one: 'dodo', many: 'dodos',
+    from: 1590, to: 1700, tick: 10, answer: [1663, 1690],
+    left: { 1590: 14, 1598: 14, 1620: 9, 1640: 5, 1655: 2, 1662: 1, 1663: 0 },
+    explain: 'Dutch sailors first recorded the dodo in 1598. The last widely accepted sighting was in 1662, and by about 1681 ' +
+             'the dodo was gone.' },
+  { id: 'goldentoad', name: 'Golden Toad', emoji: '🐸', one: 'golden toad', many: 'golden toads',
+    from: 1960, to: 2010, tick: 10, answer: [1990, 2004],
+    left: { 1960: 12, 1987: 12, 1988: 2, 1989: 1, 1990: 0 },
+    explain: 'In 1987 more than 1,500 golden toads were counted. A year later only about ten were found, and in 1989 just one male. ' +
+             'None has been seen since 15 May 1989, and it was declared extinct in 2004.' },
+  { id: 'greatauk', name: 'Great Auk', emoji: '🐧', one: 'great auk', many: 'great auks',
+    from: 1750, to: 1870, tick: 20, answer: [1844, 1852],
+    left: { 1750: 14, 1785: 9, 1800: 6, 1830: 3, 1843: 1, 1844: 0 },
+    explain: 'The last known pair was killed on Eldey Island, Iceland, on 3 June 1844. There was one unconfirmed sighting in 1852, ' +
+             'but no great auk was ever seen again.' },
+  { id: 'heathhen', name: 'Heath Hen', emoji: '🐔', one: 'heath hen', many: 'heath hens',
+    from: 1840, to: 1940, tick: 20, answer: [1932, 1934],
+    left: { 1840: 12, 1870: 5, 1908: 2, 1916: 9, 1920: 4, 1928: 2, 1929: 1, 1931: 1, 1932: 0 },
+    explain: 'By 1870 the heath hen survived only on Martha\'s Vineyard. A reserve helped them climb back to about 2,000, but fire, hard winters ' +
+             'and disease knocked them down again. By 1929 only one male, Booming Ben, was left. He was last seen on 11 March 1932.' },
+  { id: 'ivorybilledwoodpecker', name: 'Ivory-billed Woodpecker', emoji: '🐦', one: 'woodpecker', many: 'woodpeckers',
+    from: 1850, to: 2010, tick: 20, answer: [1945, 2010],
+    left: { 1850: 12, 1900: 5, 1930: 2, 1944: 1, 1945: 0 },
+    explain: 'The last widely accepted sighting was in 1944 in Louisiana. People have reported seeing it since, but no one has been able ' +
+             'to prove it, so it has never been officially declared extinct.' },
+  { id: 'japanesesealion', name: 'Japanese Sea Lion', emoji: '🦭', one: 'sea lion', many: 'sea lions',
+    from: 1880, to: 2000, tick: 20, answer: [1975, 1979],
+    left: { 1880: 14, 1900: 12, 1910: 8, 1920: 6, 1940: 4, 1960: 2, 1974: 1, 1975: 0 },
+    explain: 'Hunted for oil, skins and whiskers, and caught young for circuses, the sea lions on the beaches of the Sea of Japan ' +
+             'grew fewer every decade. The last confirmed one, a young sea lion, was caught off Hokkaido in 1974, and by the late 1970s they were gone.' },
+  { id: 'laughingowl', name: 'Laughing Owl', emoji: '🦉', one: 'laughing owl', many: 'laughing owls',
+    from: 1830, to: 1930, tick: 20, answer: [1914, 1916],
+    left: { 1830: 12, 1880: 9, 1890: 5, 1900: 3, 1910: 1, 1913: 1, 1914: 0 },
+    explain: 'In the 1880s stoats, ferrets and weasels were brought to New Zealand, and with cats they drove the owl into a fast decline. ' +
+             'The last confirmed one was found dead at Bluecliffs Station in Canterbury in 1914.' },
+  { id: 'passengerpigeon', name: 'Passenger Pigeon', emoji: '🕊️', one: 'pigeon', many: 'pigeons',
+    from: 1810, to: 1930, tick: 20, answer: [1914, 1916],
+    left: { 1800: 14, 1850: 14, 1870: 9, 1885: 4, 1895: 2, 1900: 1, 1913: 1, 1914: 0 },
+    explain: 'Flocks of billions collapsed within a few decades. The last wild one was shot in Ohio in 1900, and the very last, Martha, ' +
+             'died at the Cincinnati Zoo on 1 September 1914.' },
+  { id: 'pintaislandtortoise', name: 'Pinta Island Tortoise', emoji: '🐢', one: 'tortoise', many: 'tortoises',
+    from: 1800, to: 2020, tick: 20, answer: [2012, 2014],
+    left: { 1800: 14, 1850: 9, 1900: 3, 1959: 2, 1971: 1, 2011: 1, 2012: 0 },
+    explain: 'Whalers took tortoises by the thousands for food, then goats ate the island bare. In 1971 one male was found, Lonesome George. ' +
+             'For 40 years he was the last of his kind, until he died on 24 June 2012.' },
+  { id: 'pyreneanibex', name: 'Pyrenean Ibex', emoji: '🐐', one: 'ibex', many: 'ibex',
+    from: 1900, to: 2010, tick: 10, answer: [2000, 2002],
+    left: { 1900: 12, 1950: 6, 1980: 3, 1990: 2, 1997: 1, 1999: 1, 2000: 0 },
+    explain: 'Hunting and grazing farm animals left just one female, Celia. She was killed by a falling tree on 6 January 2000. ' +
+             'A clone made from her cells was born in 2003 but lived only a few minutes.' },
+  { id: 'quagga', name: 'Quagga', emoji: '🦓', one: 'quagga', many: 'quaggas',
+    from: 1800, to: 1900, tick: 20, answer: [1883, 1885],
+    left: { 1800: 14, 1840: 10, 1860: 5, 1870: 2, 1878: 1, 1882: 1, 1883: 0 },
+    explain: 'The wild herds were hunted out by the late 1870s. The very last quagga, a mare, died at the Amsterdam zoo on 12 August 1883.' },
+  { id: 'stellersseacow', name: 'Steller\'s Sea Cow', emoji: '🐋', one: 'sea cow', many: 'sea cows',
+    from: 1735, to: 1775, tick: 5, answer: [1768, 1770],
+    left: { 1735: 12, 1741: 12, 1750: 7, 1760: 3, 1767: 1, 1768: 0 },
+    explain: 'Scientists first saw Steller\'s sea cow in 1741. Fur hunters killed them for meat, and by 1768, just 27 years later, they were all gone.' },
+  { id: 'thylacine', name: 'Thylacine (Tasmanian Tiger)', emoji: '🐯', one: 'thylacine', many: 'thylacines',
+    from: 1880, to: 1950, tick: 10, answer: [1936, 1938],
+    left: { 1880: 14, 1888: 12, 1900: 6, 1909: 3, 1920: 2, 1930: 1, 1935: 1, 1936: 0 },
+    explain: 'From 1888 to 1909 a reward was paid for every thylacine killed. The last wild one was shot around 1930, and the last known ' +
+             'thylacine died at the Hobart zoo on 7 September 1936.' },
+  { id: 'westernblackrhino', name: 'Western Black Rhino', emoji: '🦏', one: 'rhino', many: 'rhinos',
+    from: 1950, to: 2020, tick: 10, answer: [2007, 2011],
+    left: { 1950: 14, 1980: 8, 1990: 4, 2001: 2, 2006: 1, 2007: 0 },
+    explain: 'Poachers killed them for their horns. Around 2001 only about ten were left in northern Cameroon, by 2006 surveys found none, ' +
+             'and it was declared extinct in 2011.' },
+  { id: 'xercesbluebutterfly', name: 'Xerces Blue Butterfly', emoji: '🦋', one: 'butterfly', many: 'butterflies',
+    from: 1860, to: 1960, tick: 20, answer: [1943, 1945],
+    left: { 1860: 14, 1900: 11, 1920: 7, 1930: 4, 1938: 2, 1941: 1, 1942: 1, 1943: 0 },
+    explain: 'It lived only in the sand dunes of San Francisco. As the city grew, houses, roads and military bases were built over the dunes, ' +
+             'and the last ones were seen in the early 1940s.' },
+];
+
+function leftIn(animal, year) {
+  const keys = Object.keys(animal.left).map(Number).sort((a, b) => a - b);
+  if (year <= keys[0]) return animal.left[keys[0]];
+  for (let i = 1; i < keys.length; i++) {
+    if (year <= keys[i]) {
+      const a = keys[i - 1], b = keys[i], t = (year - a) / (b - a);
+      return Math.max(0, Math.ceil(animal.left[a] + (animal.left[b] - animal.left[a]) * t - 1e-6)); // never drops to 0 before its time
+    }
+  }
+  return animal.left[keys[keys.length - 1]];
+}
+
+// ---------- scene ----------
+const lowPower = matchMedia('(pointer: coarse)').matches || innerWidth < 800;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#c8bc98');
+
+// same camera and sun as the grassland
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 15, 10);
+camera.lookAt(0, 0, 0);
+
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0xc9a36a, 1.0));
+const sun = new THREE.DirectionalLight(0xfff3e0, 2.4);
+sun.position.set(8, 14, 3);
+sun.target.position.set(0, 0, -2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(lowPower ? 2048 : 4096, lowPower ? 2048 : 4096);
+Object.assign(sun.shadow.camera, { left: -28, right: 28, top: 28, bottom: -28, near: 1, far: 50 });
+sun.shadow.bias = -0.0005;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+
+// ---------- sand ----------
+// Gentle dunes, covered in wind ripples like a real beach: crests about 30 cm apart running across the wind,
+// wavy and branching where two ripple fields meet, fading in and out. Each ripple has a gentle slope up the
+// windward side and a steep drop down the lee side, and the sun lights them through the surface's slope.
+// On top: broad light and dark patches, and scattered dark and pale specks of grit.
+// It's all worked out per pixel on the graphics card, so it never repeats.
+const duneH = (x, z) => 0.12 * Math.sin(x * 0.35 + z * 0.2) + 0.08 * Math.sin(z * 0.5 - x * 0.15) + 0.04 * Math.sin((x + z) * 0.9);
+const WIND = { x: 0.45, z: 1.5 }; // meters per second: mostly toward the camera, so the ripple crests run across the screen
+
+const SAND_GLSL = /* glsl */`
+  varying vec3 vSandW;
+  uniform vec3 uSandDark, uSandLight, uSpeck, uSpeckLight;
+  uniform vec2 uWindDir, uSunDir;
+  float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  vec2 sHash2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+  float sNoise(vec2 p) { // smooth value noise
+    vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(sHash(i), sHash(i + vec2(1.0, 0.0)), u.x), mix(sHash(i + vec2(0.0, 1.0)), sHash(i + vec2(1.0, 1.0)), u.x), u.y);
+  }
+  float rippleSet(vec2 p, float wavelength, float seed) {
+    float warp = (sNoise(p * 0.3 + seed) - 0.5) * 4.0 + (sNoise(p * 1.3 + seed * 2.0) - 0.5) * 1.4; // wavy crests
+    float s = fract(dot(p, uWindDir) / wavelength + warp);
+    return s < 0.78 ? smoothstep(0.0, 0.78, s) : 1.0 - smoothstep(0.78, 1.0, s); // gentle windward, steep lee
+  }
+  float sandHeight(vec2 p) {
+    float h = mix(rippleSet(p, 0.30, 0.0), rippleSet(p + 13.7, 0.36, 5.0), smoothstep(0.35, 0.65, sNoise(p * 0.25 + 2.0)));
+    return h * (0.5 + 0.5 * smoothstep(0.25, 0.75, sNoise(p * 0.5 + 9.0))) * 0.025; // up to 2.5 cm tall
+  }
+`;
+const sandUniforms = {
+  uSandDark: { value: new THREE.Color('#a39477') },
+  uSandLight: { value: new THREE.Color('#e3d8bb') },
+  uSpeck: { value: new THREE.Color('#4f463c') },
+  uSpeckLight: { value: new THREE.Color('#f6f1e4') },
+  uWindDir: { value: new THREE.Vector2(WIND.x, WIND.z).normalize() },
+  uSunDir: { value: new THREE.Vector2(8, 3).normalize() }, // toward the sun, across the ground
+};
+const sandMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
+sandMat.onBeforeCompile = shader => {
+  Object.assign(shader.uniforms, sandUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vSandW;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSandW = (modelMatrix * vec4(position, 1.0)).xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\n' + SAND_GLSL)
+    .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+      vec2 sp = vSandW.xz;
+      float footprint = length(fwidth(sp));
+      float sandFade = 1.0 - smoothstep(0.03, 0.09, footprint); // ripples smaller than a pixel or two fade away instead of shimmering
+      const float E = 0.01;
+      vec2 sandSlope = vec2(sandHeight(sp + vec2(E, 0.0)) - sandHeight(sp - vec2(E, 0.0)),
+                            sandHeight(sp + vec2(0.0, E)) - sandHeight(sp - vec2(0.0, E))) / (2.0 * E);
+      float crest = sandHeight(sp) / 0.025;
+      // broad light and dark patches
+      float sandPatch = sNoise(sp * 0.07) * 0.6 + sNoise(sp * 0.21 + 4.0) * 0.4;
+      vec3 col = mix(uSandDark, uSandLight, 0.3 + 0.45 * sandPatch);
+      // the side of each ripple facing the sun is brighter, the lee side darker; crests a touch paler
+      col *= 1.0 + clamp(-dot(sandSlope, uSunDir) * 2.2, -0.3, 0.3) * sandFade;
+      col = mix(col, uSandLight, crest * 0.12 * sandFade);
+      // fine grain
+      col *= 0.95 + 0.1 * sNoise(sp * 55.0) * (1.0 - smoothstep(0.005, 0.02, footprint));
+      // round specks of grit, about half a centimeter to a centimeter across
+      vec2 cell = sp * 14.0, ci = floor(cell);
+      float pick = sHash(ci + 3.1), r = mix(0.06, 0.15, sHash(ci + 7.7));
+      float d = length(fract(cell) - (0.2 + 0.6 * sHash2(ci)));
+      float aa = fwidth(cell.x) + 1e-4;
+      float speck = (1.0 - smoothstep(r - aa, r + aa, d)) * step(0.6, pick) * clamp(r / (aa * 1.5), 0.0, 1.0);
+      col = mix(col, pick > 0.93 ? uSpeckLight : uSpeck, speck * 0.8);
+      diffuseColor.rgb = col;`)
+    .replace('#include <normal_fragment_begin>', /* glsl */`#include <normal_fragment_begin>
+      normal = normalize(normal + (viewMatrix * vec4(-sandSlope.x * 1.6 * sandFade, 0.0, -sandSlope.y * 1.6 * sandFade, 0.0)).xyz);`);
+};
+const sandGeo = new THREE.PlaneGeometry(160, 160, 220, 220);
+sandGeo.rotateX(-Math.PI / 2);
+{
+  const p = sandGeo.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, duneH(p.getX(i), p.getZ(i)));
+  sandGeo.computeVertexNormals();
+}
+const sand = new THREE.Mesh(sandGeo, sandMat);
+sand.receiveShadow = true;
+scene.add(sand);
+
+// ---------- the calendar stuck in the sand ----------
+function calendarCanvas() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 400;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fbf7ee'; g.fillRect(0, 0, 512, 400);
+  g.fillStyle = '#c0392b'; g.fillRect(0, 0, 512, 92);
+  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '700 46px Georgia, serif'; g.fillText('CALENDAR', 256, 50);
+  g.fillStyle = '#1d1a16'; g.font = '700 44px Georgia, serif'; g.fillText('? ? ? ?', 256, 136);
+  // a month grid, worn by the sand
+  g.font = '18px ui-monospace, Menlo, Consolas, monospace';
+  for (let d = 1; d <= 31; d++) {
+    const col = (d + 2) % 7, row = Math.floor((d + 2) / 7);
+    const x = 60 + col * 65, y = 190 + row * 42;
+    g.strokeStyle = 'rgba(29, 26, 22, 0.18)'; g.strokeRect(x - 30, y - 20, 62, 40);
+    g.fillStyle = 'rgba(29, 26, 22, 0.55)'; g.fillText(String(d), x, y);
+  }
+  g.strokeStyle = '#c0392b'; g.lineWidth = 5; // one day circled
+  g.beginPath(); g.ellipse(60 + 4 * 65, 190 + 2 * 42, 30, 22, -0.1, 0, Math.PI * 2); g.stroke();
+  for (let i = 0; i < 900; i++) { // grains of sand stuck to it
+    g.fillStyle = `rgba(190, 150, 100, ${Math.random() * 0.35})`;
+    g.fillRect(Math.random() * 512, 300 + Math.random() * 100, 2, 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const calendar = new THREE.Group();
+{
+  const card = new THREE.MeshStandardMaterial({ color: 0xe9e2d2, roughness: 0.8 });
+  const face = new THREE.MeshStandardMaterial({ map: calendarCanvas(), roughness: 0.75, emissive: 0xffd27a, emissiveIntensity: 0 });
+  const board = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.25, 0.05), [card, card, card, card, face, card]);
+  board.position.y = 0.55;
+  board.castShadow = true;
+  calendar.add(board);
+  const ringMat = new THREE.MeshStandardMaterial({ color: 0x777777, metalness: 0.8, roughness: 0.3 });
+  for (let i = 0; i < 7; i++) { // spiral binding along the top
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.012, 6, 16), ringMat);
+    ring.rotation.y = Math.PI / 2;
+    ring.position.set(-0.6 + i * 0.2, 1.18, 0);
+    calendar.add(ring);
+  }
+  calendar.userData.face = face;
+  calendar.position.set(6.2, duneH(6.2, 0.6) - 0.08, 0.6); // its bottom edge is buried
+  calendar.rotation.set(-0.42, -0.25, 0.05);                 // leaning back in the sand
+  scene.add(calendar);
+}
+
+// ---------- glass blocks on the beach, one per animal still alive ----------
+const S = 1;
+const MAX_BLOCKS = 14;
+const boxGeo = new RoundedBoxGeometry(S * 0.92, S * 0.92, S * 0.92, 4, 0.06);
+const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(S * 0.92, S * 0.92, S * 0.92));
+const backMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.BackSide, depthWrite: false, roughness: 0.2 });
+const frontMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false, roughness: 0.05, metalness: 0.1 });
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x8a7f70, transparent: true, opacity: 0.6 });
+const artMat = new THREE.SpriteMaterial({ alphaTest: 0.1, toneMapped: false });
+
+// ---------- rolling, the same way the blocks tumble across the field on the home page ----------
+// A block rolls in from just past an edge of the screen, tipping over one bottom edge at a time (a quarter turn)
+// and rocking back a little as it lands. Once it's on the beach it wanders: mostly on the same way, sometimes
+// turning, and turning away from the edges of the screen, the calendar and the other blocks.
+// When the timeline passes the years it was alive, it sinks into the sand.
+const CALENDAR_SPOT = { x: 6.2, z: 0.6, r: 1.9 }; // blocks keep this far from the calendar
+const ROLL_TIME = 0.42;   // seconds to tip over one edge
+const SETTLE_TIME = 0.18; // little rock back after landing
+const EDGE = S * 0.92;    // the block's width: how far one tip moves it
+const UP = new THREE.Vector3(0, 1, 0);
+const rand = (a, b) => a + Math.random() * (b - a);
+const restY = (x, z) => duneH(x, z) + EDGE / 2;
+const tmpQ = new THREE.Quaternion();
+
+const stageRay = new THREE.Raycaster();
+const stageNdc = new THREE.Vector2();
+const groundPlane = new THREE.Plane(UP, 0);
+const projected = new THREE.Vector3();
+// the spot on the sand under a point on the screen (-1..1 across and up)
+function floorPointAt(x, y) {
+  stageRay.setFromCamera(stageNdc.set(x, y), camera);
+  return stageRay.ray.intersectPlane(groundPlane, new THREE.Vector3());
+}
+// somewhere a block may wander: on screen, clear of the timeline along the bottom, and off the calendar
+function onBeach(p) {
+  projected.set(p.x, restY(p.x, p.z), p.z).project(camera);
+  const bottom = document.body.classList.contains('timeline-open') ? -0.6 : -0.85;
+  return Math.abs(projected.x) < 0.88 && projected.y < 0.85 && projected.y > bottom &&
+    Math.hypot(p.x - CALENDAR_SPOT.x, p.z - CALENDAR_SPOT.z) > CALENDAR_SPOT.r;
+}
+
+// mode: off (not on the beach) -> waiting (about to roll in) -> in (on the beach) -> sinking -> off
+const blocks = Array.from({ length: MAX_BLOCKS }, () => {
+  const group = new THREE.Group();
+  const back = new THREE.Mesh(boxGeo, backMat); back.renderOrder = 0; back.castShadow = true;
+  // a sprite always faces the camera, so the bones stay upright while the glass box tumbles around them
+  const art = new THREE.Sprite(artMat); art.scale.setScalar(S * 0.72); art.renderOrder = 1;
+  const front = new THREE.Mesh(boxGeo, frontMat); front.renderOrder = 2;
+  const edges = new THREE.LineSegments(edgeGeo, edgeMat); edges.renderOrder = 2;
+  group.add(back, art, front, edges);
+  group.visible = false;
+  scene.add(group);
+  return { group, mode: 'off', delay: 0, k: 0, entering: false, state: 'wait', timer: 0, roll: null,
+           heading: new THREE.Vector3(), dest: new THREE.Vector3(), pace: 1 };
+});
+
+const onSand = o => o.mode === 'in' || o.mode === 'sinking';
+const isFree = (p, self) => blocks.every(o => o === self || !onSand(o) ||
+  (Math.hypot(o.group.position.x - p.x, o.group.position.z - p.z) > 1.1 && Math.hypot(o.dest.x - p.x, o.dest.z - p.z) > 1.1));
+
+// put a block just past the left, right or far edge of the screen, facing somewhere near the middle
+function spawn(b) {
+  for (let tries = 0; tries < 12; tries++) {
+    const t = rand(-0.85, 0.85);
+    // never from the bottom edge, where the timeline is
+    const [x, y] = [[-1.15, 0.1 + t * 0.7], [1.15, 0.1 + t * 0.7], [t, 1.15]][Math.floor(Math.random() * 3)];
+    const pos = floorPointAt(x, y), target = floorPointAt(rand(-0.5, 0.5), rand(-0.3, 0.5));
+    if (!pos || !target || !isFree(pos, b)) continue;
+    b.heading.copy(target).sub(pos).setY(0).normalize();
+    b.group.quaternion.setFromAxisAngle(UP, Math.atan2(-b.heading.z, b.heading.x)); // square to where it's going
+    b.group.position.set(pos.x, restY(pos.x, pos.z), pos.z);
+    b.group.scale.setScalar(1);
+    b.dest.copy(b.group.position);
+    b.k = 1;
+    b.mode = 'in';
+    b.entering = true;
+    b.waited = 0;
+    b.pace = rand(0.85, 1.3);
+    b.roll = null;
+    b.state = 'wait';
+    b.timer = 0;
+    return true;
+  }
+  return false;
+}
+
+// show: should this block be on the beach in the year the timeline is at? delay: how long before it rolls in
+function setShow(b, show, delay) {
+  if (show) {
+    if (b.mode === 'off') { b.mode = 'waiting'; b.delay = delay; }
+    else if (b.mode === 'sinking') b.mode = 'in'; // changed its mind: comes back up where it was
+  } else {
+    if (b.mode === 'waiting') b.mode = 'off';
+    else if (b.mode === 'in') b.mode = 'sinking';
+  }
+}
+function clearBeach() {
+  for (const b of blocks) {
+    b.mode = 'off'; b.k = 0; b.roll = null; b.state = 'wait';
+    b.group.visible = false;
+  }
+}
+
+function tryStartRoll(b) {
+  const forward = b.heading;
+  const left = new THREE.Vector3(forward.z, 0, -forward.x);
+  const right = left.clone().negate();
+  const back = forward.clone().negate();
+  const r = Math.random();
+  // still rolling in: keep coming, stepping sideways round the calendar if it's in the way.
+  // On the beach: mostly keep going, sometimes tip sideways, turn round only when boxed in
+  const ahead = b.group.position.clone().addScaledVector(forward, EDGE);
+  const calendarAhead = Math.hypot(ahead.x - CALENDAR_SPOT.x, ahead.z - CALENDAR_SPOT.z) < CALENDAR_SPOT.r;
+  // blocked by another block: wait for it to move, and if it doesn't, side-step round it
+  const options = !b.entering ? [r < 0.75 ? forward : r < 0.875 ? left : right, forward, left, right, back]
+    : calendarAhead ? [left, right] : b.waited > 1.5 ? [forward, left, right] : [forward];
+  for (const d of options) {
+    const dest = b.group.position.clone().addScaledVector(d, EDGE);
+    if (b.entering ? Math.hypot(dest.x - CALENDAR_SPOT.x, dest.z - CALENDAR_SPOT.z) < CALENDAR_SPOT.r : !onBeach(dest)) continue;
+    if (!isFree(dest, b)) continue;
+    if (!b.entering) b.heading = d.clone(); // a block rolling in keeps heading for the middle after a side-step
+    const pivot = b.group.position.clone().addScaledVector(d, EDGE / 2);
+    pivot.y = duneH(pivot.x, pivot.z); // the bottom edge it tips over
+    b.roll = { pivot, axis: new THREE.Vector3(d.z, 0, -d.x), offset: b.group.position.clone().sub(pivot),
+               q0: b.group.quaternion.clone(), t: 0, dur: ROLL_TIME * b.pace };
+    b.dest.set(dest.x, restY(dest.x, dest.z), dest.z);
+    b.state = 'roll';
+    b.waited = 0;
+    return;
+  }
+  b.timer = 0.3; // boxed in, try again soon
+  b.waited = (b.waited || 0) + 0.3;
+}
+
+// rotate the block by `angle` around its pivot edge
+function applyRoll(b, angle) {
+  const r = b.roll;
+  tmpQ.setFromAxisAngle(r.axis, angle);
+  b.group.quaternion.copy(tmpQ).multiply(r.q0);
+  b.group.position.copy(r.offset).applyQuaternion(tmpQ).add(r.pivot);
+}
+// slow start, speeds up as it falls over, like gravity taking over
+const rollAngle = u => (Math.PI / 2) * (0.3 * u + 0.7 * u * u);
+
+function rest(b, wait) {
+  b.roll = null;
+  b.group.position.y = restY(b.group.position.x, b.group.position.z);
+  b.group.quaternion.normalize();
+  b.dest.copy(b.group.position);
+  b.state = 'wait';
+  b.timer = wait;
+  if (b.entering && onBeach(b.group.position)) b.entering = false; // made it onto the beach
+  // lost its way while rolling in (far off the screen): start again from an edge
+  if (b.entering) {
+    projected.copy(b.group.position).project(camera);
+    if (Math.abs(projected.x) > 1.6 || Math.abs(projected.y) > 1.6) { b.mode = 'waiting'; b.delay = 0.2; b.group.visible = false; }
+  }
+}
+
+function updateBlocks(dt) {
+  for (const b of blocks) {
+    if (b.mode === 'off') continue;
+    if (b.mode === 'waiting') {
+      b.delay -= dt;
+      if (b.delay <= 0 && !spawn(b)) b.delay = 0.3; // no room at the edge yet
+      continue;
+    }
+    b.group.visible = true;
+
+    // sinking into the sand (or rising back up if the timeline went back): no rolling meanwhile
+    if (b.mode === 'sinking' || b.k < 0.98) {
+      if (b.state !== 'wait') { applyRoll(b, Math.PI / 2); rest(b, 0.3); } // finish the tip it was in
+      b.k += ((b.mode === 'sinking' ? 0 : 1) - b.k) * Math.min(1, dt * 6);
+      const p = b.group.position;
+      p.y = restY(p.x, p.z) - (1 - b.k) * 1.1;
+      b.group.scale.setScalar(0.5 + 0.5 * b.k);
+      if (b.k > 0.05 && Math.random() < dt * 40) puff(p.x + rand(-0.4, 0.4), p.z + rand(-0.4, 0.4), 4, 0.7); // sand churns as it moves through
+      if (b.mode === 'sinking' && b.k < 0.01) { b.mode = 'off'; b.k = 0; b.group.visible = false; }
+      continue;
+    }
+    b.group.scale.setScalar(1);
+
+    if (b.state === 'wait') {
+      b.timer -= dt;
+      if (b.timer <= 0) tryStartRoll(b);
+    } else if (b.state === 'roll') {
+      const r = b.roll;
+      r.t += dt;
+      if (r.t >= r.dur) {
+        applyRoll(b, Math.PI / 2); r.t = 0; b.state = 'settle';
+        puff(b.group.position.x, b.group.position.z, 45); // thump: sand kicks up all round where it lands
+      }
+      else { applyRoll(b, rollAngle(r.t / r.dur)); shedSand(b, dt); }
+    } else if (b.state === 'settle') {
+      const r = b.roll;
+      r.t += dt;
+      const v = Math.min(r.t / SETTLE_TIME, 1);
+      applyRoll(b, Math.PI / 2 - 0.12 * Math.sin(Math.PI * v) * (1 - v));
+      if (v >= 1) rest(b, b.entering ? 0.02 : rand(0.02, 0.3) * b.pace);
+    }
+  }
+}
+
+// ---------- sand thrown up by the blocks ----------
+// The beach itself lies still: sand only flies when a block moves. While a block tips over, the face
+// lifting off the beach sheds a stream of grains and the edge it tips over digs in and sprays sand ahead;
+// where it lands, a burst kicks up all round it; and sand churns while it sinks or rises.
+// The grains arc up, drift a little with the breeze, land, and fade where they fall.
+const GRAIN_GRAVITY = 7;
+const SHED_RATE = 150; // grains a second while a block is tipping over
+
+const grainTexture = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.6, 'rgba(255, 255, 255, 1)'); // a crisp grain, not a soft blur
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(c);
+})();
+// mostly darker than the beach so they stand out against it, a few pale ones catching the light
+const SAND_SHADES = ['#7d6d52', '#9a8763', '#5f5242', '#8c7a5a', '#b39f78', '#f4eddb'].map(c => new THREE.Color(c));
+
+// a pool of grains, reused as they land and fade
+const GRAIN_COUNT = lowPower ? 2400 : 3000;
+const grainPoints = (() => {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(GRAIN_COUNT * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(GRAIN_COUNT * 4), 4).setUsage(THREE.DynamicDrawUsage)); // rgb + alpha
+  const points = new THREE.Points(geo, new THREE.PointsMaterial({
+    size: 0.13, map: grainTexture, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true,
+  }));
+  points.frustumCulled = false;
+  scene.add(points);
+  return points;
+})();
+const grains = Array.from({ length: GRAIN_COUNT }, () => ({ life: 0 }));
+let nextGrain = 0;
+
+function fling(x, y, z, vx, vy, vz, life = rand(0.9, 1.5)) {
+  const p = grains[nextGrain];
+  nextGrain = (nextGrain + 1) % GRAIN_COUNT;
+  Object.assign(p, { x, y, z, vx, vy, vz, life, max: life, shade: SAND_SHADES[Math.floor(Math.random() * SAND_SHADES.length)] });
+}
+
+// a burst all round a spot, as a block thumps down (power 1) or churns the sand (smaller)
+function puff(x, z, n, power = 1) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, s = rand(0.6, 1.8) * power, r = rand(0.3, 0.55);
+    fling(x + Math.cos(a) * r, 0.02, z + Math.sin(a) * r, Math.cos(a) * s, rand(1.0, 2.6) * power, Math.sin(a) * s);
+  }
+}
+
+// while a block tips over: grains fall off the face lifting off the beach, and spray ahead of the edge it rolls over
+function shedSand(b, dt) {
+  const r = b.roll, u = r.t / r.dur;
+  b.shed = (b.shed || 0) + dt * SHED_RATE;
+  const side = new THREE.Vector3(b.heading.z, 0, -b.heading.x);
+  for (; b.shed >= 1; b.shed--) {
+    const across = rand(-0.46, 0.46);
+    if (Math.random() < 0.55) {
+      // shed from the bottom face as it peels up
+      const back = rand(0, EDGE);
+      const lift = Math.sin(rollAngle(u)) * back;
+      fling(r.pivot.x - b.heading.x * back + side.x * across, lift, r.pivot.z - b.heading.z * back + side.z * across,
+            b.heading.x * rand(0.3, 1.0) + side.x * rand(-0.4, 0.4), rand(0.5, 1.6), b.heading.z * rand(0.3, 1.0) + side.z * rand(-0.4, 0.4));
+    } else {
+      // dug up by the edge it's rolling over, thrown forward and up
+      fling(r.pivot.x + side.x * across, 0.02, r.pivot.z + side.z * across,
+            b.heading.x * rand(0.8, 2.0) + side.x * rand(-0.6, 0.6), rand(1.2, 2.8), b.heading.z * rand(0.8, 2.0) + side.z * rand(-0.6, 0.6));
+    }
+  }
+}
+
+function updateSand(dt) {
+  const pos = grainPoints.geometry.attributes.position.array, col = grainPoints.geometry.attributes.color.array;
+  const drag = Math.exp(-dt * 1.8);
+  grains.forEach((p, i) => {
+    if (p.life > 0) {
+      p.life -= dt;
+      if (p.y > 0 || p.vy > 0) {
+        p.vy -= GRAIN_GRAVITY * dt;
+        p.vx = p.vx * drag + WIND.x * 0.25 * dt; // a little drift on the breeze
+        p.vz = p.vz * drag + WIND.z * 0.25 * dt;
+        p.x += p.vx * dt; p.z += p.vz * dt;
+        p.y += p.vy * dt;
+        if (p.y <= 0) { p.y = 0; p.vy = 0; p.life = Math.min(p.life, 0.5); } // landed: lies there and fades
+      }
+    }
+    const alive = p.life > 0;
+    pos[i * 3] = alive ? p.x : 0;
+    pos[i * 3 + 1] = alive ? duneH(p.x, p.z) + 0.03 + p.y : -10; // spent grains wait out of sight
+    pos[i * 3 + 2] = alive ? p.z : 0;
+    if (alive) { col[i * 4] = p.shade.r; col[i * 4 + 1] = p.shade.g; col[i * 4 + 2] = p.shade.b; }
+    col[i * 4 + 3] = alive ? Math.min(1, p.life / 0.5) : 0; // solid until its last half second
+  });
+  grainPoints.geometry.attributes.position.needsUpdate = true;
+  grainPoints.geometry.attributes.color.needsUpdate = true;
+}
+
+// ---------- the timeline ----------
+WorldUI.init('Sand Burial');
+const ui = {
+  bar: document.getElementById('timeline'),
+  name: document.getElementById('tlName'),
+  year: document.getElementById('tlYear'),
+  count: document.getElementById('tlCount'),
+  range: document.getElementById('year'),
+  ticks: document.getElementById('ticks'),
+};
+let animal = null;
+const artTextures = {};
+
+function choose(id) {
+  animal = TIMELINES.find(a => a.id === id);
+  if (!artTextures[id]) {
+    artTextures[id] = Skeletons.texture(THREE, animal.name); // its hand-drawn skeleton, or alive once every clue about it is found
+    artTextures[id].colorSpace = THREE.SRGBColorSpace;
+  }
+  artMat.map = artTextures[id];
+  artMat.needsUpdate = true;
+  clearBeach(); // the new animal's blocks roll in fresh from the sides
+
+  ui.name.innerHTML = `<span class="emoji">${animal.emoji}</span>${animal.name}`;
+  ui.range.min = animal.from;
+  ui.range.max = animal.to;
+  ui.range.value = animal.from;
+  ui.ticks.innerHTML = '';
+  for (let y = animal.from; y <= animal.to; y += animal.tick) {
+    ui.ticks.insertAdjacentHTML('beforeend', `<span style="left: ${(y - animal.from) / (animal.to - animal.from) * 100}%">${y}</span>`);
+  }
+  document.body.classList.add('timeline-open');
+  setYear(animal.from);
+  updatePageBtn();
+  ui.range.focus({ preventScroll: true });
+}
+
+function setYear(year) {
+  const n = leftIn(animal, year);
+  ui.year.textContent = year;
+  ui.count.textContent = n === 0 ? `no ${animal.many} left` : `${animal.emoji} × ${n} on the beach`;
+  // newcomers roll in one after another, like the blocks arriving on the home page
+  let newcomers = 0;
+  blocks.forEach((b, i) => {
+    const want = i < n;
+    if (want && b.mode === 'off') newcomers++;
+    setShow(b, want, newcomers * 0.3 + rand(0, 0.25));
+  });
+}
+ui.range.addEventListener('input', () => setYear(+ui.range.value));
+document.getElementById('tlChange').addEventListener('click', showPicker);
+
+// after its extinction date is found, the timeline gets a button back to the animal's page
+const pageBtn = document.getElementById('pageBtn');
+function updatePageBtn() {
+  pageBtn.hidden = !Found.has(animal.id, 'extinct');
+  pageBtn.textContent = `Go to the ${animal.name.split(' (')[0]} page →`;
+}
+pageBtn.addEventListener('click', () => WorldUI.openAnimal(animal.id + '.html'));
+
+// ---------- pop-ups ----------
+function showPicker() {
+  WorldUI.show(`
+    <h2>📅 Find the extinction date</h2>
+    <p class="sub">The calendar in the sand</p>
+    <p>Pick an animal. Then drag the timeline at the bottom through the years and watch how many are left on the sand.
+       When the last one is gone, press <b>Extinction date</b>.</p>
+    <ul>${TIMELINES.map(a => `<li><button data-pick="${a.id}"><span class="emoji">${a.emoji}</span>${a.name}` +
+      (Found.has(a.id, 'extinct') ? '<span class="go done">found ✓</span>' : '<span class="go">choose →</span>') + '</button></li>').join('')}</ul>`);
+}
+
+document.getElementById('extinctBtn').addEventListener('click', () => {
+  const year = +ui.range.value, n = leftIn(animal, year);
+  const [lo, hi] = animal.answer;
+  if (year >= lo && year <= hi) {
+    Found.add(animal.id, 'extinct'); // its page now shows the answer to "When did it go extinct?"
+    updatePageBtn();
+    WorldUI.show(`
+      <h2>🎉 Congratulations!</h2>
+      <p class="sub">You found when the ${animal.name} went extinct</p>
+      <div class="answer"><b>When did it go extinct?</b>${QA.ANIMALS[animal.id].extinct}</div>
+      <p>${animal.explain}</p>
+      ${WorldUI.progress(animal.id)}
+      <div class="actions">
+        <a class="btn primary" href="${Found.link(animal.id + '.html#questions')}" data-open="${animal.id}.html">Go to the ${animal.name} page →</a>
+        <button class="btn" data-picker>Try another animal</button>
+      </div>`);
+    return;
+  }
+  const why = n > 0
+    ? `In ${year} there ${n === 1 ? `is still 1 ${animal.one}` : `are still ${n} ${animal.many}`} on the beach. Drag the timeline later and find when the last one is gone.`
+    : `By ${year} the beach had already been empty for a long time. Drag the timeline back and find the moment the last one disappeared.`;
+  WorldUI.show(`
+    <h2>Not quite. Try again!</h2>
+    <p class="sub">${animal.emoji} ${animal.name} · ${year}</p>
+    <p>${why}</p>
+    <div class="actions"><button class="btn primary" data-close>Try again</button></div>`);
+});
+
+// buttons inside the pop-ups that belong to the beach
+document.addEventListener('click', e => {
+  const pick = e.target.closest('#worldPop [data-pick]');
+  if (pick) { WorldUI.close(); choose(pick.dataset.pick); return; }
+  if (e.target.closest('#worldPop [data-picker]')) showPicker();
+});
+
+// ---------- clicking the calendar ----------
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+let overCalendar = false;
+function calendarUnder(e) {
+  ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  return raycaster.intersectObject(calendar, true).length > 0;
+}
+addEventListener('pointermove', e => {
+  if (WorldUI.isBusy()) return;
+  overCalendar = calendarUnder(e);
+  renderer.domElement.classList.toggle('clickable', overCalendar);
+});
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (calendarUnder(e)) showPicker();
+});
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+let time = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 1 / 30);
+  time += dt;
+  updateBlocks(dt);
+  updateSand(dt);
+  // the calendar glows softly so it's easy to spot, and brighter under the cursor
+  calendar.userData.face.emissiveIntensity = overCalendar ? 0.35 : 0.08 + 0.08 * Math.sin(time * 2.2);
+  renderer.render(scene, camera);
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

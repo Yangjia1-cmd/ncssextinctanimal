@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Midnight Meadow | Extinct Blocks</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #04060b; color: #f2efe8; font-family: Georgia, serif; }
+  canvas { display: block; touch-action: none; }
+  .back { position: fixed; top: 16px; left: 16px; padding: 8px 12px; font: 600 13px ui-monospace, Menlo, Consolas, monospace; z-index: 5;
+    color: #f2efe8; text-decoration: none; background: rgba(20, 20, 20, 0.6); border: 1.5px solid #f2efe8; border-radius: 6px; }
+  .back:hover { background: #f2efe8; color: #111; }
+  .label { position: fixed; bottom: 16px; right: 20px; text-align: right; pointer-events: none; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.8); }
+  .label h1 { margin: 0; font-size: 26px; }
+  .label p { margin: 2px 0 0; font: 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #9aa6b8; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<a class="back" href="index.html#field">← Back to the field</a>
+<div class="label"><h1>Midnight Meadow</h1><p>A meadow at night</p></div>
+<script src="found.js"></script>
+<script src="questions.js"></script>
+<script src="animalart.js"></script>
+<script src="skeletons.js"></script>
+<script src="worldui.js"></script>
+<script src="nightsearch.js"></script>
+<script type="module">
+import * as THREE from 'three';
+
+// The grassland at night, seen from the same camera. Search it with a flashlight for the last of the land animals.
+
+// ---------- scene ----------
+const lowPower = matchMedia('(pointer: coarse)').matches || innerWidth < 800;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#04060b');
+scene.fog = new THREE.Fog('#04060b', 22, 40);
+
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 15, 10);
+camera.lookAt(0, 0, 0);
+
+// moonlight: just enough to make out shapes
+scene.add(new THREE.HemisphereLight(0x2a3a5c, 0x05070a, 0.35));
+const moon = new THREE.DirectionalLight(0x9fb2e0, 0.35);
+moon.position.set(-6, 12, -8);
+scene.add(moon);
+
+// ---------- the grassland's own grass ----------
+// Copied straight from grassland.html so it looks and moves exactly the same: the dense, wilted grass and
+// flowers, the gusts of wind, the petals blowing across, and the grass brushing aside under the cursor
+// (here, under the flashlight). If you change the grass there, copy the change here too.
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ color: '#5b4129', roughness: 1 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ---------- grass ----------
+const FIELD_W = 48;      // meters, left to right
+const FIELD_D = 26;      // meters, far to near
+const FIELD_CZ = -2;     // center of the field
+const SIM_NX = 208;      // resolution of the grass spring simulation (~23 cm cells)
+const SIM_NZ = 112;
+const BLADE_COUNT = lowPower ? 160000 : 500000;
+const GRASS_STEP = 1 / 120; // fixed physics time step
+
+// grass springs: a = F - K*bend - C*velocity (underdamped, so it wobbles back into place)
+const SPRING_K = 70;
+const SPRING_C = 5;
+const MAX_BEND = 1.45;   // radians, about flat
+
+function hash2(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
+function noise2(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+const cells = SIM_NX * SIM_NZ;
+const cellW = FIELD_W / SIM_NX, cellD = FIELD_D / SIM_NZ;
+const minX = -FIELD_W / 2, minZ = FIELD_CZ - FIELD_D / 2;
+const bendX = new Float32Array(cells), bendZ = new Float32Array(cells);
+const velX = new Float32Array(cells), velZ = new Float32Array(cells);
+const forceX = new Float32Array(cells), forceZ = new Float32Array(cells);
+const simData = new Uint16Array(cells * 4);
+const simTex = new THREE.DataTexture(simData, SIM_NX, SIM_NZ, THREE.RGBAFormat, THREE.HalfFloatType);
+simTex.magFilter = simTex.minFilter = THREE.LinearFilter;
+
+// the field is dead and wilted, exactly like the one at the start of the game
+const DEAD = THREE.DataUtils.toHalfFloat(1);
+
+// what has happened to the land, cell by cell: R = burnt by the wildfire, G = fenced off and cleared for farming (0-255)
+const landData = new Uint8Array(cells * 4);
+const landTex = new THREE.DataTexture(landData, SIM_NX, SIM_NZ, THREE.RGBAFormat);
+landTex.magFilter = landTex.minFilter = THREE.LinearFilter;
+landTex.needsUpdate = true;
+let landDirty = false;
+// the cell under a spot on the field, or -1 off the field
+function cellAt(x, z) {
+  const i = Math.floor((x - minX) / cellW), j = Math.floor((z - minZ) / cellD);
+  return i < 0 || j < 0 || i >= SIM_NX || j >= SIM_NZ ? -1 : j * SIM_NX + i;
+}
+
+function stepGrass(dt, pushers) {
+  forceX.fill(0);
+  forceZ.fill(0);
+  for (const p of pushers) {
+    const reach = p.r * 1.8;
+    const i0 = Math.max(0, Math.floor((p.x - reach - minX) / cellW));
+    const i1 = Math.min(SIM_NX - 1, Math.floor((p.x + reach - minX) / cellW));
+    const j0 = Math.max(0, Math.floor((p.z - reach - minZ) / cellD));
+    const j1 = Math.min(SIM_NZ - 1, Math.floor((p.z + reach - minZ) / cellD));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const dx = minX + (i + 0.5) * cellW - p.x;
+        const dz = minZ + (j + 0.5) * cellD - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d > reach) continue;
+        const f = 1 - d / reach;
+        const w = f * f * (3 - 2 * f);
+        const inv = d > 1e-4 ? 1 / d : 0;
+        const k = j * SIM_NX + i;
+        forceX[k] += p.strength * w * dx * inv + p.vx * w * p.drag;
+        forceZ[k] += p.strength * w * dz * inv + p.vz * w * p.drag;
+      }
+    }
+  }
+  for (let k = 0; k < cells; k++) {
+    velX[k] += (forceX[k] - SPRING_K * bendX[k] - SPRING_C * velX[k]) * dt;
+    velZ[k] += (forceZ[k] - SPRING_K * bendZ[k] - SPRING_C * velZ[k]) * dt;
+    bendX[k] += velX[k] * dt;
+    bendZ[k] += velZ[k] * dt;
+    const b = Math.hypot(bendX[k], bendZ[k]);
+    if (b > MAX_BEND) {
+      const s = MAX_BEND / b;
+      bendX[k] *= s; bendZ[k] *= s;
+      velX[k] *= 0.5; velZ[k] *= 0.5;
+    }
+  }
+}
+
+function uploadGrass() {
+  const toHalf = THREE.DataUtils.toHalfFloat;
+  for (let k = 0; k < cells; k++) {
+    simData[k * 4] = toHalf(bendX[k]);
+    simData[k * 4 + 1] = toHalf(bendZ[k]);
+    simData[k * 4 + 2] = DEAD;
+  }
+  simTex.needsUpdate = true;
+}
+uploadGrass();
+
+const grassUniforms = {
+  uSim: { value: simTex },
+  uFieldMin: { value: new THREE.Vector2(minX, minZ) },
+  uFieldSize: { value: new THREE.Vector2(FIELD_W, FIELD_D) },
+  uTime: { value: 0 },
+  uLand: { value: landTex },
+};
+
+// the soil is gray where the grass has died
+ground.material.onBeforeCompile = shader => {
+  Object.assign(shader.uniforms, grassUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vGroundXZ;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundXZ = (modelMatrix * vec4(position, 1.0)).xz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform sampler2D uSim;\nuniform sampler2D uLand;\nuniform vec2 uFieldMin;\nuniform vec2 uFieldSize;\nvarying vec2 vGroundXZ;')
+    .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
+      vec2 guv = (vGroundXZ - uFieldMin) / uFieldSize;
+      float dead = all(greaterThan(guv, vec2(0.0))) && all(lessThan(guv, vec2(1.0))) ? texture2D(uSim, guv).z : 0.0;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), dead);
+      vec4 land = all(greaterThan(guv, vec2(0.0))) && all(lessThan(guv, vec2(1.0))) ? texture2D(uLand, guv) : vec4(0.0);
+      // inside a closed fence: bare dirt, lighter and darker in uneven clods
+      float clod = 0.5 + 0.5 * sin(vGroundXZ.x * 5.3 + sin(vGroundXZ.y * 2.1) * 2.0) * sin(vGroundXZ.y * 4.7 + sin(vGroundXZ.x * 1.7) * 2.0);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.21, 0.14, 0.08), vec3(0.36, 0.27, 0.17), clod), land.g);
+      // burnt ground: black ash, a little uneven
+      float ashVar = 0.5 + 0.5 * sin(vGroundXZ.x * 7.1 + sin(vGroundXZ.y * 3.0)) * sin(vGroundXZ.y * 6.3);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.015), vec3(0.07), ashVar), land.r);`);
+};
+
+const BEND_DECLS = /* glsl */`
+  uniform sampler2D uSim;
+  uniform sampler2D uLand;
+  uniform vec2 uFieldMin;
+  uniform vec2 uFieldSize;
+  uniform float uTime;
+  attribute vec3 aOffset;   // root of the blade on the ground
+  attribute float aYaw;     // which way the flat side faces
+  attribute float aHeight;
+  attribute float aWidth;
+  attribute vec2 aLean;     // natural resting lean
+  attribute float aTint;
+  varying vec3 vGrass;
+`;
+
+// Bends each blade along a circular arc so it keeps its length. Total bend = resting lean + spring sim + wind.
+const BEND_BODY = flower => /* glsl */`
+  vec4 sim = texture2D(uSim, (aOffset.xz - uFieldMin) / uFieldSize);
+  vec2 push = sim.xy;
+  float dead = clamp(sim.z, 0.0, 1.0);
+  float gust = sin(uTime * 0.7 - aOffset.x * 0.22 + aOffset.z * 0.08) * 0.5 + 0.5;
+  gust = gust * gust * (0.6 + 0.4 * sin(uTime * 2.3 - aOffset.x * 0.9 + aOffset.z * 0.6));
+  vec2 wind = vec2(0.95, 0.3) * (0.06 + 0.22 * gust);
+  vec2 B = aLean * (1.0 + 2.0 * dead) + push + wind;
+  float H = aHeight * (1.0 - 0.25 * dead);
+  vec4 land = texture2D(uLand, (aOffset.xz - uFieldMin) / uFieldSize);
+  H *= (1.0 - 0.85 * land.r) * (1.0 - land.g); // burnt down to stubble, or grazed and ploughed away
+  float bl = length(B);
+  vec3 bendDir = bl > 1e-4 ? vec3(B.x, 0.0, B.y) / bl : vec3(1.0, 0.0, 0.0);
+  float b = clamp(bl, 1e-3, 1.5);
+  float s = position.y;
+  float bs = b * s;
+  vec3 side = vec3(cos(aYaw), 0.0, -sin(aYaw));
+  vec3 gPos = aOffset + side * position.x * aWidth
+    + bendDir * (H / b * (1.0 - cos(bs)))
+    + vec3(0.0, H / b * sin(bs), 0.0);
+  vec3 tangentDir = bendDir * sin(bs) + vec3(0.0, cos(bs), 0.0);
+  vec3 faceN = normalize(cross(side, tangentDir));
+  if (faceN.y < 0.0) faceN = -faceN;
+  vec3 objectNormal = normalize(mix(faceN, vec3(0.0, 1.0, 0.0), 0.45));
+  ${flower ? /* glsl */`
+  if (dot(aHead, aHead) > 0.0) {
+    gPos += vec3(aHead.x * cos(aYaw) + aHead.z * sin(aYaw), aHead.y, -aHead.x * sin(aYaw) + aHead.z * cos(aYaw));
+    objectNormal = vec3(0.0, 1.0, 0.0);
+  }
+  vGrass = aColor;
+  ` : /* glsl */`
+  vec3 rootCol = vec3(0.045, 0.11, 0.025);
+  vec3 tipCol = mix(vec3(0.20, 0.38, 0.07), vec3(0.42, 0.48, 0.12), aTint * aTint);
+  vGrass = mix(rootCol, tipCol, smoothstep(0.0, 1.0, s));
+  `}
+  vGrass = mix(vGrass, vec3(dot(vGrass, vec3(0.2126, 0.7152, 0.0722))), dead);
+  vGrass = mix(vGrass, vec3(0.02), land.r);                // charred
+  gPos.y -= 0.15 * smoothstep(0.6, 1.0, land.g);          // turned to dirt: whatever's left sinks out of sight
+`;
+
+function makeBendMaterial(flower) {
+  const mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, metalness: 0 });
+  mat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, grassUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + BEND_DECLS + (flower ? 'attribute vec3 aHead;\nattribute vec3 aColor;\n' : ''))
+      .replace('#include <beginnormal_vertex>', BEND_BODY(flower))
+      .replace('#include <begin_vertex>', 'vec3 transformed = gPos;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGrass;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= vGrass;')
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+  };
+  mat.customProgramCacheKey = () => (flower ? 'flower' : 'grass');
+  return mat;
+}
+
+// a blade: tapered strip, 1 unit tall, 1 unit wide at the root (scaled per instance in the shader)
+function bladeGeometry(segments) {
+  const pos = [], idx = [];
+  for (let i = 0; i < segments; i++) {
+    const s = i / segments;
+    const w = 0.5 * Math.pow(1 - s, 0.6);
+    pos.push(-w, s, 0, w, s, 0);
+  }
+  pos.push(0, 1, 0);
+  for (let i = 0; i < segments - 1; i++) {
+    const a = i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  const last = (segments - 1) * 2;
+  idx.push(last, last + 1, last + 2);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0), 3));
+  g.setIndex(idx);
+  return g;
+}
+
+// a flower: thin stem plus a small white head of five petals around a yellow center
+function flowerGeometry() {
+  const pos = [], head = [], col = [], idx = [];
+  const stem = [0.13, 0.24, 0.05];
+  const white = [0.86, 0.86, 0.82];
+  const yellow = [0.85, 0.6, 0.06];
+  const vert = (x, y, h, c) => { pos.push(x, y, 0); head.push(...h); col.push(...c); return pos.length / 3 - 1; };
+  const segs = 3;
+  for (let i = 0; i <= segs; i++) {
+    const s = i / segs;
+    vert(-0.5, s, [0, 0, 0], stem);
+    vert(0.5, s, [0, 0, 0], stem);
+  }
+  for (let i = 0; i < segs; i++) {
+    const a = i * 2;
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    const dx = Math.cos(a), dz = Math.sin(a), px = -dz, pz = dx;
+    const inner = vert(0, 1, [dx * 0.008, 0.004, dz * 0.008], white);
+    const outer = vert(0, 1, [dx * 0.055, 0.01, dz * 0.055], white);
+    const left = vert(0, 1, [dx * 0.03 + px * 0.016, 0.008, dz * 0.03 + pz * 0.016], white);
+    const right = vert(0, 1, [dx * 0.03 - px * 0.016, 0.008, dz * 0.03 - pz * 0.016], white);
+    idx.push(inner, left, outer, inner, outer, right);
+  }
+  const c = vert(0, 1, [0, 0.013, 0], yellow);
+  const ring = [];
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2;
+    ring.push(vert(0, 1, [Math.cos(a) * 0.012, 0.011, Math.sin(a) * 0.012], yellow));
+  }
+  for (let k = 0; k < 6; k++) idx.push(c, ring[k], ring[(k + 1) % 6]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0), 3));
+  g.setAttribute('aHead', new THREE.Float32BufferAttribute(head, 3));
+  g.setAttribute('aColor', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+// copies a base shape once per plant; place(i) returns where and how that plant grows
+function plantField(base, count, place, material) {
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.index = base.index;
+  for (const name in base.attributes) geo.setAttribute(name, base.attributes[name]);
+  const offset = new Float32Array(count * 3), lean = new Float32Array(count * 2);
+  const yaw = new Float32Array(count), height = new Float32Array(count), width = new Float32Array(count);
+  const tint = new Float32Array(count);
+  let n = 0;
+  for (let i = 0; i < count; i++) {
+    const p = place(i);
+    if (!p) continue;
+    offset.set([p.x, 0, p.z], n * 3);
+    const la = Math.random() * Math.PI * 2;
+    lean.set([Math.cos(la) * p.lean, Math.sin(la) * p.lean], n * 2);
+    yaw[n] = Math.random() * Math.PI * 2;
+    height[n] = p.height;
+    width[n] = p.width;
+    tint[n] = p.tint ?? 0;
+    n++;
+  }
+  geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(offset, 3));
+  geo.setAttribute('aLean', new THREE.InstancedBufferAttribute(lean, 2));
+  geo.setAttribute('aYaw', new THREE.InstancedBufferAttribute(yaw, 1));
+  geo.setAttribute('aHeight', new THREE.InstancedBufferAttribute(height, 1));
+  geo.setAttribute('aWidth', new THREE.InstancedBufferAttribute(width, 1));
+  geo.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 1));
+  geo.instanceCount = n;
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.frustumCulled = false; // the shader moves the blades, so the base bounds are meaningless
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const randomInField = () => [minX + Math.random() * FIELD_W, minZ + Math.random() * FIELD_D];
+const inField = (x, z) => x >= minX && x <= minX + FIELD_W && z >= minZ && z <= minZ + FIELD_D;
+
+plantField(bladeGeometry(4), BLADE_COUNT, () => {
+  const [x, z] = randomInField();
+  const clump = noise2(x * 0.35, z * 0.35);
+  return {
+    x, z,
+    height: (0.22 + 0.3 * clump) * (0.7 + 0.6 * Math.random()),
+    width: 0.04 + 0.035 * Math.random(),
+    lean: 0.08 + 0.4 * Math.random() ** 2,
+    tint: noise2(x * 0.15 + 10, z * 0.15) * 0.8 + Math.random() * 0.2,
+  };
+}, makeBendMaterial(false));
+
+// flowers grow in patches
+const patches = Array.from({ length: 60 }, () => {
+  const [x, z] = randomInField();
+  return { x, z, r: 0.4 + Math.random() * 0.9 };
+});
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+plantField(flowerGeometry(), lowPower ? 1500 : 3200, i => {
+  const p = patches[i % patches.length];
+  const x = p.x + gauss() * p.r * 1.6, z = p.z + gauss() * p.r * 1.6;
+  if (!inField(x, z)) return null;
+  return { x, z, height: 0.32 + 0.22 * Math.random(), width: 0.008, lean: 0.05 + 0.15 * Math.random() };
+}, makeBendMaterial(true));
+
+// ---------- wind-blown petals ----------
+const PETAL_COUNT = lowPower ? 160 : 320;
+const WIND = new THREE.Vector3(1.15, 0, 0.35);
+const petalShape = new THREE.Shape();
+petalShape.moveTo(0, -0.05);
+petalShape.quadraticCurveTo(0.045, -0.01, 0, 0.06);
+petalShape.quadraticCurveTo(-0.045, -0.01, 0, -0.05);
+const petalMesh = new THREE.InstancedMesh(
+  new THREE.ShapeGeometry(petalShape, 6),
+  new THREE.MeshStandardMaterial({ color: 0xe8e6e0, side: THREE.DoubleSide, roughness: 0.7 }),
+  PETAL_COUNT);
+petalMesh.castShadow = true;
+petalMesh.frustumCulled = false;
+scene.add(petalMesh);
+const petalM = new THREE.Matrix4(), petalQ = new THREE.Quaternion(), petalE = new THREE.Euler();
+const petalP = new THREE.Vector3(), petalS = new THREE.Vector3();
+
+function resetPetal(p, anywhere) {
+  p.x = anywhere ? minX + Math.random() * FIELD_W : minX - rand(0, 4);
+  p.z = minZ + Math.random() * FIELD_D;
+  p.y = anywhere ? rand(0.05, 3) : rand(0.3, 3.2);
+  p.seed = Math.random() * 100;
+  p.speed = rand(0.6, 1.3);
+  p.spin = new THREE.Vector3(rand(-3, 3), rand(-2, 2), rand(-3, 3));
+  p.rot = new THREE.Vector3(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+  p.size = rand(2.2, 3.6);
+  return p;
+}
+const petals = Array.from({ length: PETAL_COUNT }, () => resetPetal({}, true));
+
+function updatePetals(dt, t) {
+  petals.forEach((p, i) => {
+    const gust = Math.pow(0.5 + 0.5 * Math.sin(t * 0.7 - p.x * 0.22 + p.z * 0.08), 2);
+    const flutter = Math.sin(t * 3.1 + p.seed) * 0.6 + Math.sin(t * 5.3 + p.seed * 2) * 0.3;
+    const grounded = p.y <= 0.04;
+    if (!(grounded && gust < 0.55)) {
+      p.x += WIND.x * p.speed * (0.35 + gust) * dt;
+      p.z += (WIND.z * p.speed + flutter * 0.25) * dt;
+      p.y = Math.max(0.03, p.y + ((grounded ? 0.9 : 0) + flutter * 0.35 + gust * 0.25 - 0.32) * dt);
+      p.rot.addScaledVector(p.spin, dt * (0.4 + gust));
+    }
+    if (p.x > minX + FIELD_W + 2 || p.z > minZ + FIELD_D + 2 || p.z < minZ - 2) resetPetal(p, false);
+    petalQ.setFromEuler(petalE.set(p.rot.x, p.rot.y, p.rot.z));
+    petalM.compose(petalP.set(p.x, p.y, p.z), petalQ, petalS.setScalar(p.size));
+    petalMesh.setMatrixAt(i, petalM);
+  });
+  petalMesh.instanceMatrix.needsUpdate = true;
+}
+
+// ---------- the cursor brushes the grass aside ----------
+const raycaster = new THREE.Raycaster();
+const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const mouse = { on: false, ndc: new THREE.Vector2() };
+const cursor = { on: false, seen: false, pos: new THREE.Vector3(), last: new THREE.Vector3(), vel: new THREE.Vector3() };
+
+addEventListener('pointermove', e => {
+  mouse.on = true;
+  mouse.ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+});
+document.documentElement.addEventListener('mouseleave', () => { mouse.on = false; });
+
+function updateCursor(dt) {
+  cursor.on = false;
+  if (mouse.on) {
+    raycaster.setFromCamera(mouse.ndc, camera);
+    cursor.on = !!raycaster.ray.intersectPlane(floorPlane, cursor.pos);
+  }
+  if (cursor.on) {
+    if (cursor.seen) cursor.vel.subVectors(cursor.pos, cursor.last).divideScalar(Math.max(dt, 1e-3)).clampLength(0, 8);
+    else cursor.vel.set(0, 0, 0);
+    cursor.last.copy(cursor.pos);
+  }
+  cursor.seen = cursor.on;
+}
+
+// ---------- dark trees around the edges ----------
+const bark = new THREE.MeshStandardMaterial({ color: 0x1a140f, roughness: 1 });
+const leaves = new THREE.MeshStandardMaterial({ color: 0x101c12, roughness: 1 });
+for (const [x, z, h] of [[-12, -9, 4], [-9, -11, 5], [-4, -12, 4.5], [3, -12, 5.5], [8, -11, 4.2], [12, -9, 5], [-13, -2, 4], [13, -1, 4.5], [-12, 4, 3.6], [12.5, 5, 4]]) {
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.22, h * 0.45, 8), bark);
+  trunk.position.set(x, h * 0.22, z);
+  scene.add(trunk);
+  for (let k = 0; k < 3; k++) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(h * (0.32 - k * 0.07), h * 0.4, 10), leaves);
+    cone.position.set(x, h * (0.45 + k * 0.18), z);
+    scene.add(cone);
+  }
+}
+
+// ---------- the search ----------
+WorldUI.init('Midnight Meadow');
+// the last sighting of each land animal, from what's known about it
+const ANIMALS = [
+  { id: 'aurochs', name: 'Aurochs', emoji: '🐂', 
+    about: 'The aurochs was the wild ancestor of almost all cattle alive today. Bulls stood up to about 1.8 m at the shoulder, far bigger than most modern cows, and carried long horns that curved forward.',
+    record: 'The last one, a female, died in the Jaktorów Forest in Poland in 1627.' },
+  { id: 'bramblecaymelomys', name: 'Bramble Cay Melomys', emoji: '🐭', 
+    about: 'The Bramble Cay melomys was a small brown rodent with a long, scaly tail. It lived on just one place on Earth: Bramble Cay, a tiny coral island in the Torres Strait at the top of the Great Barrier Reef, Australia.',
+    record: 'The last one was seen on Bramble Cay in 2009. A careful search in 2014 found none.' },
+  { id: 'carolinaparakeet', name: 'Carolina Parakeet', emoji: '🦜', 
+    about: 'The Carolina parakeet was bright green with a yellow head and an orange face. It was the only parrot native to the eastern United States, living in forests and along rivers from the Ohio Valley down to Florida.',
+    record: 'The last wild ones were seen around 1910. The very last, a male named Incas, died at the Cincinnati Zoo in 1918.' },
+  { id: 'dodo', name: 'Dodo', emoji: '🦤', 
+    about: 'The dodo was a flightless bird about 1 m tall that lived only on the island of Mauritius in the Indian Ocean. Its closest living relative is the Nicobar pigeon: the dodo was really a giant ground-living pigeon.',
+    record: 'The last widely accepted sighting of a dodo was in 1662, on a small island just off the coast of Mauritius.' },
+  { id: 'goldentoad', name: 'Golden Toad', emoji: '🐸', 
+    about: 'Male golden toads were a glowing, almost neon orange. Females looked completely different: dark olive to black, with red spots edged in yellow. Scientists first described the species in 1966.',
+    record: 'A single male, seen in the cloud forest of Monteverde, Costa Rica, on 15 May 1989. None has been seen since.' },
+  { id: 'heathhen', name: 'Heath Hen', emoji: '🐔', 
+    about: 'The heath hen was an eastern cousin of the prairie chicken. In spring the males gathered to dance, stamping their feet, puffing up orange air sacs on their necks and making a deep booming sound.',
+    record: 'Booming Ben, the last heath hen, was last seen on Martha\'s Vineyard on 11 March 1932.' },
+  { id: 'ivorybilledwoodpecker', name: 'Ivory-billed Woodpecker', emoji: '🐦', 
+    about: 'The ivory-billed woodpecker was one of the largest woodpeckers in the world, about 50 cm long, with glossy black feathers, big white wing patches and a pale ivory bill. Males had a bright red crest; females\' crests were black.',
+    record: 'The last widely accepted sighting was in the swamp forests of Louisiana in 1944. Later reports have never been proven.' },
+  { id: 'laughingowl', name: 'Laughing Owl', emoji: '🦉', 
+    about: 'The laughing owl, or whēkau in Māori, was found only in New Zealand. It was a sturdy brown owl with a white face, named for its call: a series of loud, dismal shrieks that sounded like mad laughter.',
+    record: 'The last confirmed one was found dead at Bluecliffs Station in Canterbury, New Zealand, in 1914.' },
+  { id: 'passengerpigeon', name: 'Passenger Pigeon', emoji: '🕊️', 
+    about: 'Passenger pigeons were once probably the most common bird in North America, with a population of several billion. Flocks were so large they could darken the sky for hours, even days, as they passed overhead.',
+    record: 'The last confirmed wild bird was shot in Ohio in 1900. Martha, the very last, died at the Cincinnati Zoo in 1914.' },
+  { id: 'pintaislandtortoise', name: 'Pinta Island Tortoise', emoji: '🐢', 
+    about: 'The Pinta Island tortoise was a giant tortoise from Pinta, an island in the northern Galápagos. Its shell rose up at the front like a saddle, letting it stretch its neck high to reach plants.',
+    record: 'Lonesome George, the last of his kind, died on 24 June 2012 at about 100 years old.' },
+  { id: 'pyreneanibex', name: 'Pyrenean Ibex', emoji: '🐐', 
+    about: 'The Pyrenean ibex, or bucardo, was a wild mountain goat from the Pyrenees, the mountains between Spain and France. Males had thick, curving horns and were sure-footed climbers on steep rocky slopes.',
+    record: 'Celia, the last one, was found dead in Ordesa National Park, Spain, on 6 January 2000.' },
+  { id: 'quagga', name: 'Quagga', emoji: '🦓', 
+    about: 'The quagga was a kind of plains zebra from South Africa. It had stripes only on its head, neck and front, fading away to a plain brown back end and whitish legs. Its name comes from its call, which sounded like "kwa-ha."',
+    record: 'The last quagga, a mare, died at the Amsterdam zoo on 12 August 1883.' },
+  { id: 'thylacine', name: 'Thylacine (Tasmanian Tiger)', emoji: '🐯', 
+    about: 'The thylacine looked a bit like a dog with tiger-like stripes across its lower back, but it was a marsupial, more closely related to kangaroos. It was the largest meat-eating marsupial of modern times, and females carried their young in a pouch.',
+    record: 'The last wild thylacine known was killed in 1930. The last of all died at the Hobart zoo in 1936.' },
+  { id: 'westernblackrhino', name: 'Western Black Rhino', emoji: '🦏', 
+    about: 'The western black rhino was a subspecies of black rhino that once roamed the dry grasslands and savannas of central and western Africa. Like other black rhinos, it had two horns and a hooked upper lip for pulling leaves off bushes.',
+    record: 'The last few lived in northern Cameroon. By 2006, surveys could not find a single one.' },
+  { id: 'xercesbluebutterfly', name: 'Xerces Blue Butterfly', emoji: '🦋', 
+    about: 'The Xerces blue was a small butterfly, only about 2.5 cm across. The tops of the males\' wings were a shimmering blue, the females\' a duller brown, and underneath both had soft gray wings with bright white spots.',
+    record: 'The last ones were seen in the sand dunes of San Francisco in the early 1940s.' },
+];
+// living animals whose eyes also shine in the dark, and how high their eyes are
+const DECOYS = [
+  { emoji: '🦊', name: 'a red fox', h: 0.35,
+    about: 'Red foxes live across most of the Northern Hemisphere, from wild forests to city gardens. They are one of the most widespread wild animals on Earth.' },
+  { emoji: '🦉', name: 'a barn owl', h: 0.9,
+    about: 'Barn owls hunt mice and voles over open fields at night, finding them by sound alone. They live on every continent except Antarctica.' },
+  { emoji: '🦌', name: 'a deer', h: 1.1,
+    about: 'Deer graze at the edges of forests and meadows, mostly at dawn and dusk. Many kinds of deer are common today.' },
+  { emoji: '🦝', name: 'a raccoon', h: 0.3,
+    about: 'Raccoons are clever night-time foragers with nimble front paws, at home in forests and towns alike. They are very common.' },
+  { emoji: '🐈', name: 'a cat', h: 0.25,
+    about: 'A pet cat out hunting at night. Cats brought to islands by people have helped wipe out wild birds, including the laughing owl.' },
+  { emoji: '🐇', name: 'a rabbit', h: 0.18,
+    about: 'Rabbits graze on grass at night and dash for their burrows at the first sign of danger. They are common across much of the world.' },
+  { emoji: '🦡', name: 'a badger', h: 0.22,
+    about: 'Badgers dig large burrows called setts and come out at night to eat worms, insects and roots. They are still common in much of Europe and Asia.' },
+  { emoji: '🐸', name: 'a common frog', h: 0.08,
+    about: 'Common frogs live in damp meadows and ponds across Europe. Unlike the golden toad, they are still widespread.' },
+];
+const search = NightSearch.start({
+  THREE, scene, camera, renderer, animals: ANIMALS, decoys: DECOYS,
+  area: { x0: -9, x1: 9, z0: -7, z1: 3.5 },
+  eyeY: (x, z, t, decoy) => decoy ? Math.max(decoy.h, 0.32) : 0.45, // just above the grass tops
+  decoyTabs: true, moment: false, // a tab about each animal you find, and no pop-ups
+  learnMore: true,                // its tab's button: "Learn more about this animal"
+});
+
+// ---------- loop ----------
+const clock = new THREE.Clock();
+let time = 0, grassTime = 0;
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 1 / 30);
+  time += dt;
+  // the grass, exactly as in grassland.html
+  grassUniforms.uTime.value += dt;
+  updatePetals(dt, grassUniforms.uTime.value);
+  updateCursor(dt);
+  grassTime += dt;
+  const pushers = cursor.on
+    ? [{ x: cursor.pos.x, z: cursor.pos.z, r: 0.6, strength: 30, vx: cursor.vel.x, vz: cursor.vel.z, drag: 3 }]
+    : [];
+  while (grassTime >= GRASS_STEP) {
+    stepGrass(GRASS_STEP, pushers);
+    grassTime -= GRASS_STEP;
+  }
+  uploadGrass();
+
+  search.update(dt, time);
+  renderer.render(scene, camera);
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
