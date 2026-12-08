@@ -43,7 +43,7 @@
 <body>
 <a class="back" href="index.html#field">← Back to the field</a>
 <div class="label"><h1>The Lost Map</h1><p>Where did they live?</p></div>
-<div class="bar"><span id="what">🗺️ Choose an animal</span><button id="book">📓 Pick an animal</button></div>
+<div class="bar"><span id="what">Choose an animal</span><button id="book">Pick an animal</button></div>
 <div class="toast" id="toast"></div>
 <script src="found.js"></script>
 <script src="questions.js"></script>
@@ -324,7 +324,7 @@ function choose(id) {
   cube.position.copy(CUBE_REST()); cube.visible = true; cube.scale.setScalar(0.01);
   CUBE_STATE.mode = 'appearing'; CUBE_STATE.t = 0;
   resetBottle(); bottle.visible = true;
-  document.getElementById('what').innerHTML = `🗺️ Where did the <b>${animal.emoji} ${animal.short}</b> live?`;
+  document.getElementById('what').innerHTML = `Where did the <b>${animal.short}</b> live?`;
   toast('Click the bottle for a clue, then drag the block onto the map.');
 }
 
@@ -332,16 +332,16 @@ function choose(id) {
 WorldUI.init('The Lost Map');
 function showPicker() {
   WorldUI.show(`
-    <h2>📓 Which animal?</h2>
+    <h2>Which animal?</h2>
     <p class="sub">The Lost Map</p>
     <p>Pick an animal. Its glass block will appear on the table beside a bottle. Open the bottle for a clue, then drag the block
        onto the map, to the place where it once lived.</p>
-    <ul>${ANIMALS.map(a => `<li><button data-pick="${a.id}"><span class="emoji">${a.emoji}</span>${a.name}` +
+    <ul>${ANIMALS.map(a => `<li><button data-pick="${a.id}"><img class="pic" src="${AnimalArt[a.name] ? AnimalArt[a.name].skeleton : ''}" alt="">${a.name}` +
       (Found.has(a.id, 'habitat') ? '<span class="go done">found ✓</span>' : '<span class="go">choose →</span>') + '</button></li>').join('')}</ul>`);
 }
 function showNote() {
   WorldUI.show(`
-    <h2>📜 A note in a bottle</h2>
+    <h2>A note in a bottle</h2>
     <p class="sub">A clue to where the ${animal.short} lived</p>
     <p class="note">“${animal.note}”</p>
     <p>Now drag the ${animal.short}'s glass block onto the map, to the place where it lived.</p>
@@ -349,11 +349,11 @@ function showNote() {
 }
 function showFound(a) {
   WorldUI.show(`
-    <h2>${a.emoji} ${a.name}</h2>
+    <h2>${a.name}</h2>
     <p class="sub">You found where it lived</p>
     <div class="answer"><b>Where did it live?</b>${QA.ANIMALS[a.id].habitat}</div>
     <p>“${a.note}”</p>
-    <p class="congrats">🎉 Congratulations! You found where the ${a.short} lived.</p>
+    <p class="congrats">Congratulations! You found where the ${a.short} lived.</p>
     ${WorldUI.progress(a.id)}
     <div class="actions">
       <a class="btn primary" href="${Found.link(a.id + '.html#questions')}" data-open="${a.id}.html">Learn more about this animal →</a>
@@ -419,7 +419,7 @@ renderer.domElement.addEventListener('pointerup', () => {
     makeHome(animal.home, spot, animal.lat, animal.lon);
     const found = animal;
     animal = null;
-    document.getElementById('what').textContent = '🗺️ Choose an animal';
+    document.getElementById('what').textContent = 'Choose an animal';
     setTimeout(() => { bottle.visible = false; showFound(found); }, 1600);
     return;
   }

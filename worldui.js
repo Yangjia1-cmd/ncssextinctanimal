@@ -39,6 +39,7 @@ window.WorldUI = (() => {
       font: 17px Georgia, serif; color: inherit; text-align: left; cursor: pointer; }
     .pop li button:hover { background: rgba(29, 26, 22, 0.06); }
     .pop li .emoji { font-size: 24px; width: 30px; text-align: center; }
+    .pop li .pic { width: 46px; height: 46px; object-fit: contain; flex: none; } /* an animal's skeleton drawing in a list */
     .pop li .go { margin-left: auto; font: 12px ui-monospace, Menlo, Consolas, monospace; color: #6b6257; white-space: nowrap; }
     .pop li .go.done { color: #3f7a3a; }
     .pop .congrats { padding: 12px 14px; border-radius: 8px; background: #e2efd9; border: 1.5px solid #3f7a3a; color: #234a20; font-weight: 600; }
@@ -94,18 +95,24 @@ window.WorldUI = (() => {
     const a = QA.ANIMALS[id], p = QA.progress(id);
     const name = a.name.charAt(0).toUpperCase() + a.name.slice(1);
     return p.done
-      ? `<p class="progress">🎉 All ${p.total} ${a.name} answers found! Go to its page to see it alive again.</p>`
+      ? `<p class="progress">All ${p.total} ${a.name} answers found! Go to its page to see it alive again.</p>`
       : `<p class="progress">${name} answers found: ${p.n} / ${p.total}.</p>`;
   }
 
-  // cause = { title, sub, intro, verb ('How fishing nets played a part'), victims: [{ id, name, emoji, how }] }
+  // an animal's skeleton drawing for a list (animalart.js), or nothing if the drawings aren't loaded
+  function skeletonPic(id) {
+    const name = window.AnimalArt && Object.keys(AnimalArt).find(n => QA.idOf(n) === id);
+    return name ? `<img class="pic" src="${AnimalArt[name].skeleton}" alt="">` : '';
+  }
+
+  // cause = { title, sub, intro, verb ('How fishing nets played a part'), victims: [{ id, name, how }] }
   function causeList(cause) {
     current = cause;
     show(`
       <h2>${cause.title}</h2>
       <p class="sub">${cause.sub}</p>
       <p>${cause.intro}</p>
-      <ul>${cause.victims.map(v => `<li><button data-animal="${v.id}"><span class="emoji">${v.emoji}</span>${v.name}` +
+      <ul>${cause.victims.map(v => `<li><button data-animal="${v.id}">${skeletonPic(v.id)}${v.name}` +
         (Found.has(v.id, 'cause') ? '<span class="go done">found ✓</span>' : '<span class="go">learn →</span>') + '</button></li>').join('')}</ul>`);
   }
 
@@ -113,10 +120,10 @@ window.WorldUI = (() => {
     const v = current.victims.find(x => x.id === id);
     Found.add(id, 'cause'); // its page now shows the answer to "Cause of death?"
     show(`
-      <h2>${v.emoji} ${v.name}</h2>
+      <h2>${v.name}</h2>
       <p class="sub">${current.verb}</p>
       <p>${v.how}</p>
-      <p class="congrats">🎉 Congratulations! You found one of the causes of death for this animal.</p>
+      <p class="congrats">Congratulations! You found one of the causes of death for this animal.</p>
       ${progress(id)}
       <div class="actions">
         <a class="btn primary" href="${Found.link(id + '.html#cause')}" data-open="${id}.html">Go to the ${v.name} page →</a>

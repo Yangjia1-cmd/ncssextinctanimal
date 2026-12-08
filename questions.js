@@ -45,7 +45,7 @@ window.QA = (() => {
     pintaislandtortoise: { name: 'Pinta Island tortoise', extinct: '24 Jun 2012', lastSeen: '24 Jun 2012', cause: 'Hunted by sailors, goats ate its food',
       habitat: 'Pinta Island in the Galápagos',
       worlds: ['grassland.html'], clues: { cause: 'an arrow or a cage in Grassland' } },
-    baiji: { name: 'baiji', extinct: '2006 (declared functionally extinct)', lastSeen: '2002', cause: '🕸️ Fishing nets and hooks',
+    baiji: { name: 'baiji', extinct: '2006 (declared functionally extinct)', lastSeen: '2002', cause: 'Fishing nets and hooks',
       habitat: 'The Yangtze River, China (fresh water)',
       also: { cause: 'Boat traffic, pollution and dams also played a part.' },
       worlds: ['waterland.html', 'beach.html'],
@@ -59,7 +59,7 @@ window.QA = (() => {
     thylacine: { name: 'thylacine', extinct: '7 Sep 1936', lastSeen: '1930 (in the wild)', cause: 'Bounty hunting, disease',
       habitat: 'Tasmania (long before, mainland Australia too)',
       worlds: ['grassland.html'], clues: { cause: 'an arrow, the fences or the flies in Grassland' } },
-    japanesesealion: { name: 'Japanese sea lion', extinct: 'Late 1970s', lastSeen: '1974', cause: 'Hunting for oil and skins, and 🕸️ fishing nets',
+    japanesesealion: { name: 'Japanese sea lion', extinct: 'Late 1970s', lastSeen: '1974', cause: 'Hunting for oil and skins, and fishing nets',
       habitat: 'The coasts of Japan and Korea, around the Sea of Japan',
       worlds: ['beach.html', 'waterland.html', 'grassland.html'],
       clues: { extinct: 'the calendar at Sand Burial', cause: 'a fishing net, the oil spill, the old hunting pier or a fishing buoy in Waterland, or an arrow in Grassland' } },
@@ -147,7 +147,7 @@ window.QA = (() => {
       .bar span { display: block; height: 100%; width: 0; background: #3f7a3a; transition: width 0.8s ease; }
       #questions dt { align-self: center; }
       dd.locked { color: var(--muted); font-style: italic; font-size: 15px; }
-      dd.locked::before { content: '🔒 '; font-style: normal; }
+      dd.locked::before { content: ''; }
       dd .also { display: block; font-size: 14px; color: var(--muted); }
       .tick { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; font: 11px ui-monospace, Menlo, Consolas, monospace;
         text-transform: uppercase; letter-spacing: 0.05em; background: #e2efd9; border: 1px solid #3f7a3a; color: #234a20; vertical-align: 2px; }
@@ -181,13 +181,13 @@ window.QA = (() => {
       artBox.innerHTML = `<img src="${Skeletons.url(drawnName)}" alt="${drawnName}${done ? '' : ', as a skeleton'}">`;
     }
     const stage = document.querySelector('.stage');
-    if (stage && !stage.querySelector('.lock')) stage.insertAdjacentHTML('beforeend', `<div class="lock">🔒 Find all ${total} answers to bring it back</div>`);
+    if (stage && !stage.querySelector('.lock')) stage.insertAdjacentHTML('beforeend', `<div class="lock">Find all ${total} answers to bring it back</div>`);
 
     const search = a.worlds
       ? `<p class="searches">${a.worlds.map(w => `<a class="search" data-world="${placeName(w)}" href="${Found.link(w)}">Search ${placeName(w)} for clues →</a>`).join(' ')}</p>`
       : `<p class="no-clues">No clues for this animal have been hidden in the worlds yet.</p>`;
     el.innerHTML = `
-      ${done ? `<p class="alive-msg">🎉 You found every answer. <b>The ${a.name} is alive again!</b></p>` : ''}
+      ${done ? `<p class="alive-msg">You found every answer. <b>The ${a.name} is alive again!</b></p>` : ''}
       <p class="quest">Answers found: <b>${n}</b> / ${total} · find them all to bring it back to life</p>
       <div class="bar"><span></span></div>
       <dl>${listHTML(id, freshAnswers(id))}</dl>

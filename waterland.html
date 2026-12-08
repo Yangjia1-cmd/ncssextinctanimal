@@ -35,6 +35,7 @@
 <div class="hint">click the things floating in the water</div>
 <script src="found.js"></script>
 <script src="questions.js"></script>
+<script src="animalart.js"></script>
 <script src="worldui.js"></script>
 <script type="module">
 import * as THREE from 'three';
@@ -735,7 +736,7 @@ renderer.domElement.addEventListener('pointerup', e => {
 
 // ---------- the old hunting pier pop-up ----------
 const PIER = {
-  title: '🪵 An old hunting pier',
+  title: 'An old hunting pier',
   sub: 'Hunted at sea · animals it helped wipe out',
   intro: 'These rotting posts are all that is left of a pier where hunting crews once landed. From places like this, sailors and hunters ' +
          'went out to the islands, beaches and shallow seas, and killed sea animals far faster than they could have young. ' +
@@ -760,7 +761,7 @@ const PIER = {
 // ---------- the oil-spill pop-up ----------
 // None of the animals on this site was wiped out by a spill, but these three were killed for the oil in their bodies
 const OIL_SPILL = {
-  title: '🛢️ An oil spill',
+  title: 'An oil spill',
   sub: 'Oil · animals it helped wipe out',
   intro: 'Oil spills coat sea animals and birds in sticky black oil and poison the water they live in. None of the animals on this site ' +
          'disappeared because of a spill, but oil still played a part: people killed these animals for the oil in their bodies, boiling ' +
@@ -781,7 +782,7 @@ const OIL_SPILL = {
 
 // ---------- the fishing-buoy pop-up ----------
 const FISHING = {
-  title: '🎣 A fishing buoy',
+  title: 'A fishing buoy',
   sub: 'Fishing grounds · animals it helped wipe out',
   intro: 'Buoys like this mark where fishermen have set their nets and lines. Where people fished, the animals that lived there ' +
          'were caught in the gear or killed as rivals for the catch. Pick an animal to learn how fishing played a part in its extinction.',
@@ -801,7 +802,7 @@ const FISHING = {
 
 // ---------- the empty-crate pop-up ----------
 const OVERFISHING = {
-  title: '📦 An empty fish crate',
+  title: 'An empty fish crate',
   sub: 'Overfishing · animals it helped wipe out',
   intro: 'When people catch fish faster than the fish can breed, the fish run out, and so does the food of every animal that eats them. ' +
          'Pick an animal to learn how overfishing played a part in its extinction.',
@@ -844,10 +845,10 @@ function showClue(c) {
   Found.add(BAIJI.id, c.key);
   WorldUI.show(`
     <h2>${c.title}</h2>
-    <p class="sub">A clue about the ${BAIJI.name} ${BAIJI.emoji}</p>
+    <p class="sub">A clue about the ${BAIJI.name}</p>
     <p>${c.text}</p>
     <div class="answer"><b>${c.question}</b>${c.answer}</div>
-    <p class="congrats">🎉 Congratulations! You found the answer to “${c.question}” for the baiji.</p>
+    <p class="congrats">Congratulations! You found the answer to “${c.question}” for the baiji.</p>
     ${WorldUI.progress(BAIJI.id)}
     <div class="actions">
       <a class="btn primary" href="${Found.link(BAIJI.page + '#questions')}" data-open="${BAIJI.page}">Go to the ${BAIJI.name} page →</a>

@@ -31,6 +31,7 @@
 <div class="hint">click the arrows, fire, fences, flies, cages and storm</div>
 <script src="found.js"></script>
 <script src="questions.js"></script>
+<script src="animalart.js"></script>
 <script src="worldui.js"></script>
 
 <script type="module">
@@ -1139,7 +1140,7 @@ function critterPusher() {
 // every animal on this site that hunting helped wipe out, in the order they disappeared
 WorldUI.init('Grassland');
 const HUNTING = {
-  title: '🏹 Overhunting',
+  title: 'Overhunting',
   sub: 'Animals it helped wipe out',
   intro: 'People hunted these animals faster than they could have young, for meat, fur, oil, feathers, horns or sport, or because they were seen as pests. ' +
          'Pick an animal to learn how hunting played a part in its extinction.',
@@ -1178,7 +1179,7 @@ const HUNTING = {
 
 // ---------- clicking the fire ----------
 const WILDFIRE = {
-  title: '🔥 Wildfire',
+  title: 'Wildfire',
   sub: 'Animals it helped wipe out',
   intro: 'A wildfire can sweep through a whole habitat in a day, burning nests, young and food. For an animal already down to its last ' +
          'few, one fire can be the end. Pick an animal to learn how fire played a part in its extinction.',
@@ -1193,7 +1194,7 @@ const WILDFIRE = {
 
 // ---------- clicking the fences ----------
 const FARMING = {
-  title: '🐄 Fences and farmland',
+  title: 'Fences and farmland',
   sub: 'Livestock and farming · animals it helped wipe out',
   intro: 'As farms spread, wild land was fenced off and grazed bare by cattle and sheep, or ploughed for crops. Animals lost their ' +
          'food and their homes, and farmers killed the ones they saw as a threat to their livestock. Pick an animal to learn how farming played a part.',
@@ -1215,7 +1216,7 @@ const FARMING = {
 
 // ---------- clicking the flies ----------
 const DISEASE = {
-  title: '🪰 Flies and disease',
+  title: 'Flies and disease',
   sub: 'Disease · animals it helped wipe out',
   intro: 'A new disease can sweep through animals that have never met it before and have no defence against it. Flies are one way ' +
          'germs travel, but diseases also spread through water, soil, and contact with farm animals people bring. Pick an animal to learn ' +
@@ -1236,7 +1237,7 @@ const DISEASE = {
 
 // ---------- clicking the rainstorm ----------
 const CLIMATE = {
-  title: '⛈️ Climate change',
+  title: 'Climate change',
   sub: 'Extreme weather · animals it helped wipe out',
   intro: 'As the planet warms, the weather gets more extreme: heavier storms and floods in some places, heat and drought in others, ' +
          'and rising seas everywhere. Pick an animal to learn how climate change played a part in its extinction.',
@@ -1253,7 +1254,7 @@ const CLIMATE = {
 
 // ---------- clicking a cage or the animal that came out of it ----------
 const INVASIVE = {
-  title: '🐀 Invasive animals',
+  title: 'Invasive animals',
   sub: 'Animals people brought · animals they helped wipe out',
   intro: 'When people travel to new places they bring animals with them, on purpose or by accident. Rats, cats, pigs, goats and stoats ' +
          'can wipe out animals that never had to defend themselves against them. Pick an animal to learn how invasive animals played a part.',

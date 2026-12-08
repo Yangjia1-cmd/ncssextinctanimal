@@ -91,7 +91,7 @@
   #detail .bar span { display: block; height: 100%; width: 0; background: #f2efe8; transition: width 0.8s ease; }
   #detail dt { align-self: center; }
   #detail dd.locked { color: #9a9a9a; font-style: italic; font-size: 15px; }
-  #detail dd.locked::before { content: '🔒 '; font-style: normal; }
+  #detail dd.locked::before { content: ''; }
   #detail dd .also { display: block; font-size: 14px; color: #b8b2a8; }
   #detail .tick { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; vertical-align: 2px;
     font: 11px ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase; letter-spacing: 0.05em; border: 1px solid #f2efe8; }
@@ -1163,7 +1163,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
   const prog = QA.progress(QA.idOf(b.data.name));
   document.getElementById('card-year').textContent = `Answers found: ${prog.n} / ${prog.total}`;
   document.getElementById('card-fact').textContent = prog.done
-    ? 'You found every answer. It is alive again! 🎉'
+    ? 'You found every answer. It is alive again!'
     : 'When did it go extinct? When was it last seen? What killed it? Where did it live? Find the answers to bring it back.';
   document.getElementById('card-link').href = b.data.name.split(' (')[0].toLowerCase().replace(/[^a-z]/g, '') + '.html';
   card.hidden = false;
@@ -1219,7 +1219,7 @@ function openDetail(b) {
   requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = (prog.n / prog.total * 100) + '%'; }));
   const alive = document.getElementById('detail-alive');
   alive.hidden = !prog.done;
-  alive.innerHTML = `🎉 You found every answer. <b>The ${QA.ANIMALS[id].name} is alive again!</b>`;
+  alive.innerHTML = `You found every answer. <b>The ${QA.ANIMALS[id].name} is alive again!</b>`;
   detail.classList.toggle('alive', prog.done); // in full color once it's back
   document.getElementById('menu-animal').textContent = d.name.split(' (')[0];
   detailArt.material.map = b.art.material.map;

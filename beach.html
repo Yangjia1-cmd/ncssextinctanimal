@@ -29,7 +29,8 @@
   body.dimmed #timeline { opacity: 0; pointer-events: none; }
   .tl-who { display: grid; gap: 4px; min-width: 150px; }
   .tl-who strong { font-size: 18px; }
-  .tl-who strong .emoji { margin-right: 6px; }
+  .tl-who strong { display: flex; align-items: center; gap: 8px; }
+  .tl-who .tl-pic { width: 40px; height: 40px; object-fit: contain; } /* the animal's skeleton drawing */
   .tl-who button { justify-self: start; padding: 4px 8px; font: 11px ui-monospace, Menlo, Consolas, monospace; color: #111;
     background: #fff; border: 1px solid #111; border-radius: 5px; cursor: pointer; }
   .tl-who button:hover { background: #111; color: #fff; }
@@ -67,7 +68,7 @@
 <body>
 <a class="back" href="index.html#field">← Back to the field</a>
 <div class="label"><h1>Sand Burial</h1><p>Warm sand</p></div>
-<div class="hint">📅 click the calendar in the sand</div>
+<div class="hint">click the calendar in the sand</div>
 
 <div id="timeline" aria-label="Timeline">
   <div class="tl-who">
@@ -704,7 +705,7 @@ function choose(id) {
   artMat.needsUpdate = true;
   clearBeach(); // the new animal's blocks roll in fresh from the sides
 
-  ui.name.innerHTML = `<span class="emoji">${animal.emoji}</span>${animal.name}`;
+  ui.name.innerHTML = `<img class="tl-pic" src="${AnimalArt[animal.name].skeleton}" alt="">${animal.name}`;
   ui.range.min = animal.from;
   ui.range.max = animal.to;
   ui.range.value = animal.from;
@@ -721,7 +722,7 @@ function choose(id) {
 function setYear(year) {
   const n = leftIn(animal, year);
   ui.year.textContent = year;
-  ui.count.textContent = n === 0 ? `no ${animal.many} left` : `${animal.emoji} × ${n} on the beach`;
+  ui.count.textContent = n === 0 ? `no ${animal.many} left` : `${n} ${n === 1 ? animal.one : animal.many} on the beach`;
   // newcomers roll in one after another, like the blocks arriving on the home page
   let newcomers = 0;
   blocks.forEach((b, i) => {
@@ -744,11 +745,11 @@ pageBtn.addEventListener('click', () => WorldUI.openAnimal(animal.id + '.html'))
 // ---------- pop-ups ----------
 function showPicker() {
   WorldUI.show(`
-    <h2>📅 Find the extinction date</h2>
+    <h2>Find the extinction date</h2>
     <p class="sub">The calendar in the sand</p>
     <p>Pick an animal. Then drag the timeline at the bottom through the years and watch how many are left on the sand.
        When the last one is gone, press <b>Extinction date</b>.</p>
-    <ul>${TIMELINES.map(a => `<li><button data-pick="${a.id}"><span class="emoji">${a.emoji}</span>${a.name}` +
+    <ul>${TIMELINES.map(a => `<li><button data-pick="${a.id}"><img class="pic" src="${AnimalArt[a.name].skeleton}" alt="">${a.name}` +
       (Found.has(a.id, 'extinct') ? '<span class="go done">found ✓</span>' : '<span class="go">choose →</span>') + '</button></li>').join('')}</ul>`);
 }
 
@@ -759,7 +760,7 @@ document.getElementById('extinctBtn').addEventListener('click', () => {
     Found.add(animal.id, 'extinct'); // its page now shows the answer to "When did it go extinct?"
     updatePageBtn();
     WorldUI.show(`
-      <h2>🎉 Congratulations!</h2>
+      <h2>Congratulations!</h2>
       <p class="sub">You found when the ${animal.name} went extinct</p>
       <div class="answer"><b>When did it go extinct?</b>${QA.ANIMALS[animal.id].extinct}</div>
       <p>${animal.explain}</p>
@@ -775,7 +776,7 @@ document.getElementById('extinctBtn').addEventListener('click', () => {
     : `By ${year} the beach had already been empty for a long time. Drag the timeline back and find the moment the last one disappeared.`;
   WorldUI.show(`
     <h2>Not quite. Try again!</h2>
-    <p class="sub">${animal.emoji} ${animal.name} · ${year}</p>
+    <p class="sub">${animal.name} · ${year}</p>
     <p>${why}</p>
     <div class="actions"><button class="btn primary" data-close>Try again</button></div>`);
 });

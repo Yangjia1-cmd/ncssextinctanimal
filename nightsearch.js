@@ -68,7 +68,7 @@ window.NightSearch = (() => {
     style.textContent = css;
     document.head.appendChild(style);
     document.body.insertAdjacentHTML('beforeend', `
-      <div class="ns-bar"><span id="nsWhat">🔦 Choose an animal to search for</span><button id="nsBook">📓 Field notebook</button></div>
+      <div class="ns-bar"><span id="nsWhat">Choose an animal to search for</span><button id="nsBook">Field notebook</button></div>
       <div class="ns-toast" id="nsToast"></div>
       <div class="ns-ring" id="nsRing"></div>
       <div class="ns-flash" id="nsFlash"></div>
@@ -203,7 +203,7 @@ window.NightSearch = (() => {
       if (o.decoyTabs) {
         const d = p.decoy, name = d.name.replace(/^an? /, '');
         WorldUI.show(`
-          <h2>${d.emoji} ${name[0].toUpperCase() + name.slice(1)}</h2>
+          <h2>${name[0].toUpperCase() + name.slice(1)}</h2>
           <p class="sub">Still alive today</p>
           <p>${d.about}</p>
           <p>${target ? `This isn't the ${target.short}. Keep searching.` : 'Open the field notebook to choose an animal to search for.'}</p>
@@ -212,15 +212,15 @@ window.NightSearch = (() => {
       }
       popEmoji(p.decoy.emoji, p.g.position);
       toast(target
-        ? `${p.decoy.emoji} Just ${p.decoy.name}, alive and well. Keep looking for the ${target.short}.`
-        : `${p.decoy.emoji} ${p.decoy.name[0].toUpperCase() + p.decoy.name.slice(1)}. Open the field notebook to choose an animal to search for.`);
+        ? `Just ${p.decoy.name}, alive and well. Keep looking for the ${target.short}.`
+        : `${p.decoy.name[0].toUpperCase() + p.decoy.name.slice(1)}. Open the field notebook to choose an animal to search for.`);
     }
     function caughtTarget(p) {
       const a = target;
       if (o.moment === false) {
         Found.add(a.id, 'lastSeen'); // its page now shows the answer to "When was it last seen?"
         target = null;
-        ui.what.textContent = '🔦 Choose an animal to search for';
+        ui.what.textContent = 'Choose an animal to search for';
         showFound(a);
         return;
       }
@@ -236,18 +236,18 @@ window.NightSearch = (() => {
       Found.add(a.id, 'lastSeen'); // its page now shows the answer to "When was it last seen?"
       // a trail-camera flash, and the date stamped on the picture
       ui.flash.classList.remove('go'); void ui.flash.offsetWidth; ui.flash.classList.add('go');
-      ui.stamp.textContent = `📷 LAST SEEN · ${QA.ANIMALS[a.id].lastSeen}`;
+      ui.stamp.textContent = `LAST SEEN · ${QA.ANIMALS[a.id].lastSeen}`;
       target = null;
-      ui.what.textContent = '🔦 Choose an animal to search for';
+      ui.what.textContent = 'Choose an animal to search for';
     }
     function showFound(a) {
         WorldUI.show(`
-          <h2>${a.about ? a.emoji + ' ' + a.name : '🎉 Congratulations!'}</h2>
+          <h2>${a.about ? a.name : 'Congratulations!'}</h2>
           <p class="sub">You found the last ${a.short}</p>
           ${a.about ? `<p>${a.about}</p>` : ''}
           <div class="answer"><b>When was it last seen?</b>${QA.ANIMALS[a.id].lastSeen}</div>
           <p>${a.record}</p>
-          ${a.about ? `<p class="congrats">🎉 Congratulations! You found when the ${a.short} was last seen.</p>` : ''}
+          ${a.about ? `<p class="congrats">Congratulations! You found when the ${a.short} was last seen.</p>` : ''}
           ${WorldUI.progress(a.id)}
           <div class="actions">
             <a class="btn primary" href="${Found.link(a.id + '.html#questions')}" data-open="${a.id}.html">${o.learnMore ? 'Learn more about this animal →' : `Go to the ${a.short} page →`}</a>
@@ -258,17 +258,17 @@ window.NightSearch = (() => {
     // ---------- the field notebook ----------
     function showPicker() {
       WorldUI.show(`
-        <h2>📓 Field notebook</h2>
+        <h2>Field notebook</h2>
         <p class="sub">Who are you searching for?</p>
         <p>Pick an animal, then sweep the ${lightName} through the dark. Eyes shine back when the light hits them. Hold the light on a pair
            to see whose they are. Most belong to animals still alive today. The one you're looking for is rare: its eyes are fainter and gone quickly.</p>
-        <ul>${animals.map(a => `<li><button data-pick="${a.id}"><span class="emoji">${a.emoji}</span>${a.name}` +
+        <ul>${animals.map(a => `<li><button data-pick="${a.id}"><img class="pic" src="${AnimalArt[a.name] ? AnimalArt[a.name].skeleton : ''}" alt="">${a.name}` +
           (Found.has(a.id, 'lastSeen') ? '<span class="go done">found ✓</span>' : '<span class="go">search →</span>') + '</button></li>').join('')}</ul>`);
     }
     function choose(id) {
       target = animals.find(a => a.id === id);
       target.short = target.name.split(' (')[0];
-      ui.what.innerHTML = `🔦 Searching for: <b>${target.emoji} ${target.name}</b>`;
+      ui.what.innerHTML = `Searching for: <b>${target.name}</b>`;
       nextTarget = rand(3, 5);
       toast(`Sweep the ${lightName} through the dark and look for eyes. The ${target.short}'s are faint and don't stay long.`);
     }
